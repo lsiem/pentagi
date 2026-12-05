@@ -140,3 +140,27 @@ func (p *fakePage) InsertText(ctx context.Context, text string) error {
 func (p *fakePage) Close() error {
 	return p.record(context.Background(), "Close")
 }
+
+type fakeDriver struct {
+	mu    sync.Mutex
+	pages []*fakePage
+}
+
+func (d *fakeDriver) NewPage(ctx context.Context) (Page, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	page := &fakePage{}
+	d.pages = append(d.pages, page)
+	return page, nil
+}
+
+func (d *fakeDriver) Close() error { return nil }
+
+func (d *fakeDriver) Pages() []*fakePage {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]*fakePage(nil), d.pages...)
+}

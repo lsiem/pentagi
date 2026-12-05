@@ -398,6 +398,13 @@ func (s *Session) close() {
 	s.publish(true)
 }
 
+// idle reports whether the agent drives the page with no help request pending.
+func (s *Session) idle() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.controller == 0 && s.help == nil
+}
+
 func (s *Session) acquire(ctx context.Context) error {
 	select {
 	case s.ops <- struct{}{}:
