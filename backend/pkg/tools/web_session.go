@@ -31,7 +31,7 @@ type webSession struct {
 	scp       ScreenshotProvider
 
 	mu   sync.Mutex
-	refs map[int]int64 // the latest snapshot's references
+	refs map[int]int64 // replaced by every action, cleared by a failed one
 }
 
 func NewWebSessionTool(
@@ -157,6 +157,9 @@ func (w *webSession) run(ctx context.Context, actionName string, step webSession
 
 		if step != nil {
 			screenshot, err = page.Screenshot(opCtx)
+			if errors.Is(err, webbrowser.ErrPageLost) {
+				return err
+			}
 			if err != nil {
 				logger.WithError(err).Warn("failed to take a web session screenshot")
 			}
@@ -171,7 +174,12 @@ func (w *webSession) run(ctx context.Context, actionName string, step webSession
 		return "", ctx.Err()
 	case pageLost(err):
 		w.setRefs(nil)
-		w.bs.Discard(w.flowID)
+		// A lost page is discarded so the next Acquire opens a new one. A closed session has
+		// already left the registry; discarding by flow would close the fresh session another
+		// agent of the flow may have opened since.
+		if !errors.Is(err, webbrowser.ErrSessionClosed) {
+			w.bs.Discard(w.flowID)
+		}
 		logger.WithError(err).Warn("browser session lost")
 		return prefix + fmt.Sprintf("the browser session was lost (%v); the next web_session action "+
 			"starts a new browser with no page open", err), nil
@@ -228,8 +236,7 @@ func interventionPrefix(intervention webbrowser.Intervention) string {
 	return b.String()
 }
 
-// pageLost tells a browser that is gone from an action the agent can correct; the first are
-// discarded so the next action starts a new page.
+// pageLost tells a browser that is gone from an action the agent can correct.
 func pageLost(err error) bool {
 	return errors.Is(err, webbrowser.ErrPageLost) ||
 		errors.Is(err, webbrowser.ErrSessionClosed) ||

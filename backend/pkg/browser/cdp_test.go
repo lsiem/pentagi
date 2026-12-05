@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,6 +12,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/dom"
+	"github.com/chromedp/cdproto/heapprofiler"
+	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/chromedp"
 )
 
 const cdpTestForm = `<!doctype html>
@@ -27,6 +34,26 @@ const cdpTestForm = `<!doctype html>
 <button onclick="window.open('/next')">Pop up</button>
 <script>document.getElementById('role').onchange = e => document.title = 'role ' + e.target.value</script>
 </body></html>`
+
+// cdpTestTrap detaches the element a page operation is working on and keeps the page busy past
+// the operation's deadline; afterwards only a remote object the driver did not release can keep
+// the element alive.
+const cdpTestTrap = `<!doctype html><title>Trap</title>
+<button id="b">Trapped</button>
+<select id="s" aria-label="Choice"><option value="x">X</option></select>
+<script>
+const spring = el => {
+	el.remove();
+	window.ref = new WeakRef(el);
+	const until = Date.now() + 800;
+	while (Date.now() < until) {}
+};
+document.getElementById('b').getAttribute = function(name) {
+	if (!window.ref) spring(this);
+	return Element.prototype.getAttribute.call(this, name);
+};
+document.getElementById('s').onchange = e => spring(e.target);
+</script>`
 
 func newCDPTestSite(t *testing.T) *httptest.Server {
 	t.Helper()
@@ -49,6 +76,10 @@ func newCDPTestSite(t *testing.T) *httptest.Server {
 			cookie = c.Value
 		}
 		_, _ = fmt.Fprintf(w, `<!doctype html><title>cookie %s</title>`, cookie)
+	})
+	mux.HandleFunc("/trap", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprint(w, cdpTestTrap)
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -182,7 +213,9 @@ func TestCDP_NewPage_IsolatesCookiesBetweenPages(t *testing.T) {
 	cdpAwaitTitle(t, ctx, second, "cookie none")
 }
 
-func TestCDP_Page_ActsOnElementsByNodeID(t *testing.T) {
+// cdpFormPage opens the test form and returns the page with its elements.
+func cdpFormPage(t *testing.T) (Page, context.Context, []Element) {
+	t.Helper()
 	site := newCDPTestSite(t)
 	page, ctx := newCDPTestPage(t, newCDPTestDriver(t))
 	if err := page.Navigate(ctx, site.URL+"/"); err != nil {
@@ -192,44 +225,78 @@ func TestCDP_Page_ActsOnElementsByNodeID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Elements() error = %v", err)
 	}
+	return page, ctx, elements
+}
+
+func cdpValueOf(t *testing.T, ctx context.Context, page Page, name string) string {
+	t.Helper()
+	elements, _, err := page.Elements(ctx)
+	if err != nil {
+		t.Fatalf("Elements() error = %v", err)
+	}
+	return cdpElement(t, elements, name).Value
+}
+
+func TestCDP_Click_PressesTheElementOfNodeID(t *testing.T) {
+	page, ctx, elements := cdpFormPage(t)
 
 	if err := page.Click(ctx, cdpElement(t, elements, "Sign in").NodeID); err != nil {
 		t.Fatalf("Click() error = %v", err)
 	}
+
 	cdpAwaitTitle(t, ctx, page, "clicked")
+}
+
+func TestCDP_Select_ChoosesOptionByVisibleText(t *testing.T) {
+	page, ctx, elements := cdpFormPage(t)
 
 	if err := page.Select(ctx, cdpElement(t, elements, "Role").NodeID, "Writer"); err != nil {
 		t.Fatalf("Select() error = %v", err)
 	}
-	cdpAwaitTitle(t, ctx, page, "role w")
 
+	cdpAwaitTitle(t, ctx, page, "role w")
+}
+
+func TestCDP_Type_ReplacesTheTextOfNodeID(t *testing.T) {
+	page, ctx, elements := cdpFormPage(t)
+
+	if err := page.Type(ctx, cdpElement(t, elements, "Password").NodeID, "s3cret"); err != nil {
+		t.Fatalf("Type() error = %v", err)
+	}
+
+	if got := cdpValueOf(t, ctx, page, "Password"); got != "s3cret" {
+		t.Errorf("Password value = %q, want %q", got, "s3cret")
+	}
+}
+
+func TestCDP_Press_EnterSubmitsTheFocusedForm(t *testing.T) {
+	page, ctx, elements := cdpFormPage(t)
 	if err := page.Type(ctx, cdpElement(t, elements, "User").NodeID, "alice"); err != nil {
 		t.Fatalf("Type() error = %v", err)
 	}
+
 	if err := page.Press(ctx, "Enter"); err != nil {
 		t.Fatalf("Press() error = %v", err)
 	}
+
 	cdpAwaitTitle(t, ctx, page, "submitted alice")
+}
+
+func TestCDP_Screenshot_ReturnsPNG(t *testing.T) {
+	page, ctx, _ := cdpFormPage(t)
 
 	png, err := page.Screenshot(ctx)
 	if err != nil {
 		t.Fatalf("Screenshot() error = %v", err)
 	}
+
 	if !strings.HasPrefix(string(png), "\x89PNG") {
 		t.Errorf("Screenshot() is not a PNG: % x", png[:min(len(png), 8)])
 	}
 }
 
-func TestCDP_Page_ForwardsHumanInput(t *testing.T) {
-	site := newCDPTestSite(t)
-	page, ctx := newCDPTestPage(t, newCDPTestDriver(t))
-	if err := page.Navigate(ctx, site.URL+"/"); err != nil {
-		t.Fatalf("Navigate() error = %v", err)
-	}
-	elements, _, err := page.Elements(ctx)
-	if err != nil {
-		t.Fatalf("Elements() error = %v", err)
-	}
+func TestCDP_InsertText_TypesIntoTheFocusedElement(t *testing.T) {
+	page, ctx, elements := cdpFormPage(t)
 	if err := page.Click(ctx, cdpElement(t, elements, "User").NodeID); err != nil {
 		t.Fatalf("Click() error = %v", err)
 	}
@@ -237,6 +304,18 @@ func TestCDP_Page_ForwardsHumanInput(t *testing.T) {
 	if err := page.InsertText(ctx, "bob"); err != nil {
 		t.Fatalf("InsertText() error = %v", err)
 	}
+
+	if got := cdpValueOf(t, ctx, page, "User"); got != "bob" {
+		t.Errorf("User value = %q, want %q", got, "bob")
+	}
+}
+
+func TestCDP_DispatchKey_EnterSubmitsTheFocusedForm(t *testing.T) {
+	page, ctx, elements := cdpFormPage(t)
+	if err := page.Type(ctx, cdpElement(t, elements, "User").NodeID, "bob"); err != nil {
+		t.Fatalf("Type() error = %v", err)
+	}
+
 	for _, action := range []string{"down", "up"} {
 		if err := page.DispatchKey(ctx, KeyEvent{Action: action, Key: "Enter", Code: "Enter"}); err != nil {
 			t.Fatalf("DispatchKey(%s) error = %v", action, err)
@@ -246,7 +325,7 @@ func TestCDP_Page_ForwardsHumanInput(t *testing.T) {
 	cdpAwaitTitle(t, ctx, page, "submitted bob")
 }
 
-func TestCDP_Page_OpensNewWindowInPlace(t *testing.T) {
+func TestCDP_NewPage_OpensNewWindowsInItsOwnTab(t *testing.T) {
 	site := newCDPTestSite(t)
 	page, ctx := newCDPTestPage(t, newCDPTestDriver(t))
 	if err := page.Navigate(ctx, site.URL+"/"); err != nil {
@@ -267,7 +346,7 @@ func TestCDP_Page_OpensNewWindowInPlace(t *testing.T) {
 	}
 }
 
-func TestCDP_Page_StreamsScreencastFrames(t *testing.T) {
+func TestCDP_StartScreencast_AcknowledgesEveryFrame(t *testing.T) {
 	site := newCDPTestSite(t)
 	page, ctx := newCDPTestPage(t, newCDPTestDriver(t))
 	if err := page.Navigate(ctx, site.URL+"/"); err != nil {
@@ -307,22 +386,115 @@ func TestCDP_Page_StreamsScreencastFrames(t *testing.T) {
 	}
 }
 
-func TestCDP_Page_ReportsLostPageAfterDisconnect(t *testing.T) {
+// cdpDisconnectedPage returns a page on the test site whose driver has been closed under it.
+func cdpDisconnectedPage(t *testing.T) (Page, context.Context, string) {
+	t.Helper()
 	site := newCDPTestSite(t)
 	driver := newCDPTestDriver(t)
 	page, ctx := newCDPTestPage(t, driver)
 	if err := page.Navigate(ctx, site.URL+"/"); err != nil {
 		t.Fatalf("Navigate() error = %v", err)
 	}
-
 	if err := driver.Close(); err != nil {
 		t.Fatalf("Close() error = %v", err)
 	}
+	return page, ctx, site.URL
+}
 
-	if err := page.Navigate(ctx, site.URL+"/next"); !errors.Is(err, ErrPageLost) {
+func TestCDP_Navigate_ReportsLostPageAfterDisconnect(t *testing.T) {
+	page, ctx, site := cdpDisconnectedPage(t)
+
+	if err := page.Navigate(ctx, site+"/next"); !errors.Is(err, ErrPageLost) {
 		t.Errorf("Navigate() after disconnect error = %v, want ErrPageLost", err)
 	}
+}
+
+func TestCDP_Elements_ReportsLostPageAfterDisconnect(t *testing.T) {
+	page, ctx, _ := cdpDisconnectedPage(t)
+
 	if _, _, err := page.Elements(ctx); !errors.Is(err, ErrPageLost) {
 		t.Errorf("Elements() after disconnect error = %v, want ErrPageLost", err)
 	}
+}
+
+// cdpTrapCollected reports whether the element the trap page detached has been garbage collected.
+func cdpTrapCollected(t *testing.T, ctx context.Context, page Page) bool {
+	t.Helper()
+	var collected bool
+	err := page.(*cdpPage).do(ctx, func(ctx context.Context) error {
+		for range 3 {
+			if _, err := chromedp.Call(ctx, heapprofiler.CollectGarbage, cdp.Empty{}); err != nil {
+				return err
+			}
+		}
+		res, err := evaluate(ctx, `window.ref.deref() === undefined`, true)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(res.Value, &collected)
+	})
+	if err != nil {
+		t.Fatalf("checking the trapped element: %v", err)
+	}
+	return collected
+}
+
+// cdpTrapRounds repeats the trap because chromedp still sends a command on a done context about
+// half the time, so one round alone would let a leaking release pass.
+const cdpTrapRounds = 6
+
+// cdpAssertTrapReleased springs the trap page cdpTrapRounds times: op must run past its deadline,
+// and the element it was working on must be collectable afterwards.
+func cdpAssertTrapReleased(t *testing.T, ctx context.Context, page Page, site string, op func(ctx context.Context) error) {
+	t.Helper()
+	for round := range cdpTrapRounds {
+		if err := page.Navigate(ctx, site+"/trap"); err != nil {
+			t.Fatalf("Navigate() error = %v", err)
+		}
+		opCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+		err := op(opCtx)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("round %d: operation error = %v, want context.DeadlineExceeded", round, err)
+		}
+		if !cdpTrapCollected(t, ctx, page) {
+			t.Fatalf("round %d: the element outlived the timed-out operation", round)
+		}
+	}
+}
+
+func TestCDP_Elements_ReleasesSnapshotObjectsAfterTimeout(t *testing.T) {
+	site := newCDPTestSite(t)
+	page, ctx := newCDPTestPage(t, newCDPTestDriver(t))
+
+	cdpAssertTrapReleased(t, ctx, page, site.URL, func(ctx context.Context) error {
+		_, _, err := page.Elements(ctx)
+		return err
+	})
+}
+
+func TestCDP_Select_ReleasesNodeAfterTimeout(t *testing.T) {
+	site := newCDPTestSite(t)
+	page, ctx := newCDPTestPage(t, newCDPTestDriver(t))
+
+	cdpAssertTrapReleased(t, ctx, page, site.URL, func(ctx context.Context) error {
+		var node cdp.BackendNodeID
+		err := page.(*cdpPage).do(ctx, func(ctx context.Context) error {
+			res, err := evaluate(ctx, `document.getElementById('s')`, false)
+			if err != nil {
+				return err
+			}
+			described, err := chromedp.Call(ctx, dom.DescribeNode, dom.DescribeNodeParams{ObjectID: res.ObjectID})
+			if err != nil {
+				return err
+			}
+			node = described.Node.BackendNodeID
+			_, err = chromedp.Call(ctx, runtime.ReleaseObjectGroup, runtime.ReleaseObjectGroupParams{ObjectGroup: snapshotGroup})
+			return err
+		})
+		if err != nil {
+			t.Fatalf("finding the select: %v", err)
+		}
+		return page.Select(ctx, int64(node), "x")
+	})
 }

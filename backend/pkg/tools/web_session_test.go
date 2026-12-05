@@ -3,6 +3,8 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -246,20 +248,37 @@ func TestWebSession_Handle_StoresScreenshotAfterStateChange(t *testing.T) {
 	}
 }
 
-func TestWebSession_Handle_DiscardsSessionOnDriverFailure(t *testing.T) {
-	rig := newWebSessionRig(t)
-	rig.handle(t, map[string]any{"action": "read", "message": "m"})
-	rig.page.mu.Lock()
-	rig.page.failWith = io.ErrUnexpectedEOF
-	rig.page.mu.Unlock()
-
-	result := rig.handle(t, map[string]any{"action": "click", "ref": 1, "message": "m"})
-
-	if !strings.Contains(result, "browser session was lost") {
-		t.Errorf("result = %q, want it to report the lost session", result)
+func TestWebSession_Handle_DiscardsSessionOnlyWhenPageIsLost(t *testing.T) {
+	tests := []struct {
+		name          string
+		failWith      error
+		shotErr       error
+		wantLost      bool
+		wantDiscarded []int64
+	}{
+		{"connection cut", io.ErrUnexpectedEOF, nil, true, []int64{9}},
+		{"driver reports a lost page", fmt.Errorf("%w: target detached", webbrowser.ErrPageLost), nil, true, []int64{9}},
+		{"screenshot finds the page lost", nil, fmt.Errorf("%w: target detached", webbrowser.ErrPageLost), true, []int64{9}},
+		{"session already closed", webbrowser.ErrSessionClosed, nil, true, nil},
+		{"screenshot fails otherwise", nil, errors.New("capture failed"), false, nil},
 	}
-	if got := rig.sessions.Discarded(); !slices.Equal(got, []int64{9}) {
-		t.Errorf("Discard() calls = %v, want [9]", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rig := newWebSessionRig(t)
+			rig.handle(t, map[string]any{"action": "read", "message": "m"})
+			rig.page.mu.Lock()
+			rig.page.failWith, rig.page.shotErr = tt.failWith, tt.shotErr
+			rig.page.mu.Unlock()
+
+			result := rig.handle(t, map[string]any{"action": "click", "ref": 1, "message": "m"})
+
+			if got := strings.Contains(result, "browser session was lost"); got != tt.wantLost {
+				t.Errorf("result = %q, reports a lost session = %v, want %v", result, got, tt.wantLost)
+			}
+			if got := rig.sessions.Discarded(); !slices.Equal(got, tt.wantDiscarded) {
+				t.Errorf("Discard() calls = %v, want %v", got, tt.wantDiscarded)
+			}
+		})
 	}
 }
 

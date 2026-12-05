@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/chromedp/cdproto/cdp"
@@ -34,6 +35,7 @@ const (
 	maxPageTextRunes = 64 * 1024
 	screencastJPEG   = 70
 	snapshotGroup    = "pentagi-snapshot"
+	releaseTimeout   = 5 * time.Second
 )
 
 // cdpDriver holds one connection to the browser service and reconnects when it drops, so a
@@ -296,9 +298,7 @@ func (p *cdpPage) Elements(ctx context.Context) ([]Element, string, error) {
 		text     string
 	)
 	err := p.do(ctx, func(ctx context.Context) error {
-		defer func() {
-			_, _ = chromedp.Call(ctx, runtime.ReleaseObjectGroup, runtime.ReleaseObjectGroupParams{ObjectGroup: snapshotGroup})
-		}()
+		defer releaseSnapshotGroup(ctx)
 
 		list, err := evaluate(ctx, fmt.Sprintf(collectElementsJS, maxElements), false)
 		if err != nil {
@@ -361,6 +361,14 @@ func evaluate(ctx context.Context, expression string, byValue bool) (*runtime.Re
 		return nil, err
 	}
 	return res.Result, nil
+}
+
+// releaseSnapshotGroup outlives the operation's context: a timed-out or cancelled operation would
+// otherwise leave its remote objects, and the nodes they pin, alive until the page navigates.
+func releaseSnapshotGroup(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+	defer cancel()
+	_, _ = chromedp.Call(ctx, runtime.ReleaseObjectGroup, runtime.ReleaseObjectGroupParams{ObjectGroup: snapshotGroup})
 }
 
 func exceptionError(details *runtime.ExceptionDetails) error {
@@ -468,9 +476,7 @@ func callOnNode(ctx context.Context, node cdp.BackendNodeID, fn string, args ...
 	if err != nil {
 		return err
 	}
-	defer func() {
-		_, _ = chromedp.Call(ctx, runtime.ReleaseObjectGroup, runtime.ReleaseObjectGroupParams{ObjectGroup: snapshotGroup})
-	}()
+	defer releaseSnapshotGroup(ctx)
 	callArgs := make([]*runtime.CallArgument, 0, len(args))
 	for _, arg := range args {
 		raw, err := json.Marshal(arg)

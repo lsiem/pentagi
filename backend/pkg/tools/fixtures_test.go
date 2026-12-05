@@ -945,6 +945,8 @@ type fakeBrowserPage struct {
 	elements map[string][]webbrowser.Element
 	calls    []string
 	failWith error
+	// shotErr fails Screenshot alone.
+	shotErr error
 }
 
 func (p *fakeBrowserPage) record(ctx context.Context, call string) error {
@@ -1017,6 +1019,11 @@ func (p *fakeBrowserPage) Scroll(ctx context.Context, deltaY float64) error {
 func (p *fakeBrowserPage) Screenshot(ctx context.Context) ([]byte, error) {
 	if err := p.record(ctx, "Screenshot"); err != nil {
 		return nil, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.shotErr != nil {
+		return nil, p.shotErr
 	}
 	return []byte("\x89PNG"), nil
 }
