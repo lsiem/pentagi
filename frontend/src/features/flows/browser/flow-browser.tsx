@@ -1,11 +1,11 @@
-import type { KeyboardEvent, PointerEvent } from 'react';
+import type { ClipboardEvent, CompositionEvent, FormEvent, KeyboardEvent, PointerEvent } from 'react';
 
 import { ArrowLeft, Globe, RotateCw } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
 import { useFlow } from '@/providers/flow-provider';
 import { useUser } from '@/providers/user-provider';
@@ -46,13 +46,36 @@ const isPrintable = (event: KeyboardEvent) =>
     !event.metaKey &&
     (!event.ctrlKey || event.altKey || event.getModifierState('AltGraph'));
 
+// A second Escape within this many milliseconds leaves the page instead of reaching it: every
+// other key, Tab included, belongs to the remote page, so this is the way out for a keyboard user.
+const ESCAPE_CHORD_MS = 500;
+
+// Keys the input leaves to the platform: a dead key or an IME composes a character, and Ctrl+V
+// or Cmd+V raises the paste event that carries the clipboard.
+const isLeftToInput = (event: KeyboardEvent) =>
+    event.nativeEvent.isComposing ||
+    event.key === 'Process' ||
+    event.key === 'Dead' ||
+    ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'KeyV');
+
+const drawFrame = (canvas: HTMLCanvasElement | null, frame: ImageBitmap | null) => {
+    if (canvas && frame) {
+        canvas.getContext('2d')?.drawImage(frame, 0, 0, VIEWPORT.width, VIEWPORT.height);
+    }
+};
+
 type Point = { x: number; y: number };
 
 function FlowBrowser({ active }: FlowBrowserProps) {
     const { flowId } = useFlow();
     const { authInfo } = useUser();
-    const { connected, error, onFrame, send, state } = useBrowserSocket(flowId, active);
-    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const { connected, error, onFrame, retry, send, state, stopped } = useBrowserSocket(flowId, active);
+    const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const keyboardRef = useRef<HTMLTextAreaElement>(null);
+    const lastFrameRef = useRef<ImageBitmap | null>(null);
+    const composingRef = useRef(false);
+    const escapeAtRef = useRef<null | number>(null);
+    const hintId = useId();
     const [draft, setDraft] = useState<null | { typed: string; url: string }>(null);
     const [note, setNote] = useState('');
     const heldRef = useRef(new Set<string>());
@@ -71,22 +94,38 @@ function FlowBrowser({ active }: FlowBrowserProps) {
     useEffect(() => {
         let latest = 0;
 
-        // Decoding is asynchronous, so a frame that finishes after a newer one is dropped.
-        return onFrame((jpeg) => {
+        // Decoding is asynchronous, so a frame that finishes after a newer one is dropped. The
+        // latest is kept for a canvas that mounts later: the server sends a static page only once.
+        const unsubscribe = onFrame((jpeg) => {
             const sequence = ++latest;
 
             createImageBitmap(jpeg).then(
                 (bitmap) => {
-                    if (sequence === latest) {
-                        canvasRef.current?.getContext('2d')?.drawImage(bitmap, 0, 0, VIEWPORT.width, VIEWPORT.height);
+                    if (sequence !== latest) {
+                        bitmap.close();
+
+                        return;
                     }
 
-                    bitmap.close();
+                    lastFrameRef.current?.close();
+                    lastFrameRef.current = bitmap;
+                    drawFrame(canvasRef.current, bitmap);
                 },
                 () => undefined,
             );
         });
+
+        return () => {
+            unsubscribe();
+            lastFrameRef.current?.close();
+            lastFrameRef.current = null;
+        };
     }, [onFrame]);
+
+    const attachCanvas = useCallback((canvas: HTMLCanvasElement | null) => {
+        canvasRef.current = canvas;
+        drawFrame(canvas, lastFrameRef.current);
+    }, []);
 
     // React registers wheel listeners as passive, so preventDefault only works on a native one.
     useEffect(() => {
@@ -134,6 +173,16 @@ function FlowBrowser({ active }: FlowBrowserProps) {
                     </EmptyMedia>
                     <EmptyTitle>{error ?? 'Connecting to the browser view'}</EmptyTitle>
                 </EmptyHeader>
+                {stopped && (
+                    <EmptyContent>
+                        <Button
+                            onClick={retry}
+                            size="sm"
+                        >
+                            Retry
+                        </Button>
+                    </EmptyContent>
+                )}
             </Empty>
         );
     }
@@ -184,7 +233,7 @@ function FlowBrowser({ active }: FlowBrowserProps) {
         pointRef.current = point;
 
         if (action === 'down') {
-            event.currentTarget.focus();
+            keyboardRef.current?.focus();
             event.currentTarget.setPointerCapture(event.pointerId);
             heldRef.current.add(button);
         } else {
@@ -228,47 +277,107 @@ function FlowBrowser({ active }: FlowBrowserProps) {
         });
     };
 
-    const onKey = (action: 'down' | 'up') => (event: KeyboardEvent<HTMLCanvasElement>) => {
-        if (!you) {
+    const onKey = (action: 'down' | 'up', event: KeyboardEvent<HTMLTextAreaElement>) => {
+        if (!you || isLeftToInput(event)) {
             return;
         }
 
         event.preventDefault();
 
-        if (isPrintable(event)) {
-            if (action === 'down') {
-                send({ text: event.key, type: 'text' });
+        if (action === 'down' && event.key === 'Escape') {
+            const previous = escapeAtRef.current;
+            escapeAtRef.current = event.timeStamp;
+
+            if (previous !== null && event.timeStamp - previous < ESCAPE_CHORD_MS) {
+                escapeAtRef.current = null;
+                event.currentTarget.blur();
+
+                return;
             }
+        } else if (action === 'down') {
+            escapeAtRef.current = null;
+        }
+
+        const { code, key } = event;
+
+        // A printable key carries its character, so the page gets the key events and the input
+        // together; Ctrl and Alt are dropped because AltGr reports them for the character it types.
+        if (isPrintable(event)) {
+            const modifiers = event.shiftKey ? 8 : 0;
+            send(
+                action === 'down'
+                    ? { action, code, key, modifiers, text: key, type: 'key' }
+                    : { action, code, key, modifiers, type: 'key' },
+            );
 
             return;
         }
 
-        send({ action, code: event.code, key: event.key, modifiers: modifierBits(event), type: 'key' });
+        send({ action, code, key, modifiers: modifierBits(event), type: 'key' });
+    };
+
+    const sendText = (text: string) => {
+        if (you && text) {
+            send({ text, type: 'text' });
+        }
+    };
+
+    const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+        event.preventDefault();
+        sendText(event.clipboardData.getData('text/plain'));
+    };
+
+    const onInput = (event: FormEvent<HTMLTextAreaElement>) => {
+        if (composingRef.current) {
+            return;
+        }
+
+        sendText(event.currentTarget.value);
+        event.currentTarget.value = '';
+    };
+
+    const onCompositionEnd = (event: CompositionEvent<HTMLTextAreaElement>) => {
+        composingRef.current = false;
+        sendText(event.data);
+        event.currentTarget.value = '';
     };
 
     const showTake = !you && (state.humanControl ? isAdmin : canTake);
+    const driver = you
+        ? 'You are driving. The agent is paused until you hand control back.'
+        : state.humanControl
+          ? `${state.controller || 'Another user'} is driving. The agent is paused.`
+          : 'The agent is driving';
+    const takeButton = (
+        <Button
+            onClick={() => send({ type: 'take' })}
+            size="sm"
+        >
+            Take control
+        </Button>
+    );
 
     return (
         <div className="flex h-full flex-col gap-2">
             {state.helpReason && (
                 <Alert>
                     <AlertTitle>Agent needs help</AlertTitle>
-                    <AlertDescription>{state.helpReason}</AlertDescription>
+                    <AlertDescription>
+                        <p>{state.helpReason}</p>
+                        {showTake && takeButton}
+                    </AlertDescription>
                 </Alert>
             )}
 
             <div className="flex items-center gap-2">
-                <span className="text-muted-foreground text-sm whitespace-nowrap">
-                    {you ? 'You are driving' : state.humanControl ? 'Another user is driving' : 'The agent is driving'}
+                <span
+                    aria-live="polite"
+                    className="text-muted-foreground text-sm whitespace-nowrap"
+                    role="status"
+                >
+                    {driver}
                 </span>
-                {showTake && (
-                    <Button
-                        onClick={() => send({ type: 'take' })}
-                        size="sm"
-                    >
-                        Take control
-                    </Button>
-                )}
+                {showTake && !state.helpReason && takeButton}
                 {you && (
                     <>
                         <Input
@@ -333,25 +442,69 @@ function FlowBrowser({ active }: FlowBrowserProps) {
                 />
             </form>
 
-            {!connected && <p className="text-muted-foreground text-sm">Connection lost, reconnecting</p>}
-            {error && <p className="text-destructive text-sm">{error}</p>}
+            {!connected ? (
+                <p className="text-muted-foreground text-sm">
+                    {stopped ? error : 'Connection lost, reconnecting'}
+                    {stopped && (
+                        <Button
+                            className="ml-2"
+                            onClick={retry}
+                            size="sm"
+                            variant="outline"
+                        >
+                            Retry
+                        </Button>
+                    )}
+                </p>
+            ) : (
+                error && <p className="text-destructive text-sm">{error}</p>
+            )}
 
-            <canvas
-                className="focus-visible:ring-ring min-h-0 w-full flex-1 bg-black object-contain outline-none focus-visible:ring-1"
-                height={VIEWPORT.height}
-                onContextMenu={(event) => you && event.preventDefault()}
-                onKeyDown={onKey('down')}
-                onKeyUp={onKey('up')}
-                onLostPointerCapture={releaseHeld}
-                onPointerCancel={releaseHeld}
-                onPointerDown={(event) => onPointerButton('down', event)}
-                onPointerMove={onPointerMove}
-                onPointerUp={(event) => onPointerButton('up', event)}
-                ref={canvasRef}
-                style={you ? { touchAction: 'none' } : undefined}
-                tabIndex={you ? 0 : undefined}
-                width={VIEWPORT.width}
-            />
+            <div className="focus-within:ring-ring relative flex min-h-0 flex-1 focus-within:ring-1">
+                <canvas
+                    aria-label="Live view of the browser page"
+                    className="min-h-0 w-full flex-1 bg-black object-contain outline-none"
+                    height={VIEWPORT.height}
+                    onContextMenu={(event) => you && event.preventDefault()}
+                    onLostPointerCapture={releaseHeld}
+                    onPointerCancel={releaseHeld}
+                    onPointerDown={(event) => onPointerButton('down', event)}
+                    onPointerMove={onPointerMove}
+                    onPointerUp={(event) => onPointerButton('up', event)}
+                    ref={attachCanvas}
+                    role="img"
+                    style={you ? { touchAction: 'none' } : undefined}
+                    width={VIEWPORT.width}
+                />
+                {you && (
+                    <>
+                        {/* An editable element is what a dead key, an IME and a paste need to work at all. */}
+                        <textarea
+                            aria-describedby={hintId}
+                            aria-label="Keyboard input for the browser page"
+                            autoCapitalize="off"
+                            autoComplete="off"
+                            className="pointer-events-none absolute top-0 left-0 size-px resize-none opacity-0"
+                            onCompositionEnd={onCompositionEnd}
+                            onCompositionStart={() => {
+                                composingRef.current = true;
+                            }}
+                            onInput={onInput}
+                            onKeyDown={(event) => onKey('down', event)}
+                            onKeyUp={(event) => onKey('up', event)}
+                            onPaste={onPaste}
+                            ref={keyboardRef}
+                            spellCheck={false}
+                        />
+                        <p
+                            className="sr-only"
+                            id={hintId}
+                        >
+                            Keys go to the page. Press Escape twice to move the focus out of it.
+                        </p>
+                    </>
+                )}
+            </div>
         </div>
     );
 }

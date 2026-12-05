@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,8 +9,10 @@ const socket = vi.hoisted(() => ({
     connected: true,
     error: null as null | string,
     frames: [] as ((jpeg: Blob) => void)[],
+    retry: vi.fn(),
     send: vi.fn(),
     state: null as BrowserState | null,
+    stopped: false,
 }));
 
 const viewer = vi.hoisted(() => ({ privileges: [] as string[] }));
@@ -27,8 +29,10 @@ vi.mock('./use-browser-socket', () => ({
 
                 return () => undefined;
             },
+            retry: socket.retry,
             send: socket.send,
             state: socket.state,
+            stopped: socket.stopped,
         };
     },
 }));
@@ -43,6 +47,7 @@ import FlowBrowser from './flow-browser';
 
 const session = (overrides: Partial<BrowserState>): BrowserState => ({
     active: true,
+    controller: '',
     controllerId: null,
     helpReason: '',
     humanControl: false,
@@ -54,6 +59,8 @@ const session = (overrides: Partial<BrowserState>): BrowserState => ({
 
 const canvas = () => document.querySelector('canvas')!;
 
+const keyboard = () => screen.getByRole('textbox', { name: 'Keyboard input for the browser page' });
+
 const placeCanvas = () =>
     vi
         .spyOn(canvas(), 'getBoundingClientRect')
@@ -64,8 +71,10 @@ beforeEach(() => {
     socket.connected = true;
     socket.error = null;
     socket.frames = [];
+    socket.retry.mockReset();
     socket.send.mockReset();
     socket.state = null;
+    socket.stopped = false;
     viewer.privileges = ['flows.view', 'flows.edit'];
 });
 
@@ -118,6 +127,9 @@ describe('FlowBrowser', () => {
         fireEvent.pointerUp(canvas(), { button: 0, clientX: 320, clientY: 200 });
         fireEvent.keyDown(canvas(), { code: 'KeyA', key: 'a' });
 
+        expect(screen.queryByRole('textbox', { name: 'Keyboard input for the browser page' })).not.toBeInTheDocument();
+        expect(screen.getByRole('img', { name: 'Live view of the browser page' })).toBe(canvas());
+        expect(screen.getByRole('status')).toHaveTextContent('The agent is driving');
         expect(canvas()).toHaveAttribute('width', '1280');
         expect(canvas()).toHaveAttribute('height', '800');
         expect(screen.getByRole('textbox', { name: 'Address' })).toHaveAttribute('readonly');
@@ -152,16 +164,52 @@ describe('FlowBrowser', () => {
         await vi.waitFor(() => expect(older.close).toHaveBeenCalled());
 
         expect(drawImage.mock.calls).toEqual([[newer, 0, 0, 1280, 800]]);
-        expect(newer.close).toHaveBeenCalled();
+        expect(newer.close).not.toHaveBeenCalled();
     });
 
-    it('says so while the socket reconnects', () => {
+    it('draws the latest frame on a canvas that mounts after it arrived', async () => {
+        const drawImage = vi.fn();
+        vi.stubGlobal('createImageBitmap', () => Promise.resolve(frame));
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+            drawImage,
+        } as unknown as CanvasRenderingContext2D);
+        const frame = { close: vi.fn() } as unknown as ImageBitmap;
+
+        const { rerender, unmount } = render(<FlowBrowser active />);
+        socket.frames[socket.frames.length - 1]!(new Blob(['1']));
+        await vi.waitFor(() => expect(drawImage).not.toHaveBeenCalled());
+        await Promise.resolve();
+        socket.state = session({});
+        rerender(<FlowBrowser active />);
+
+        expect(drawImage.mock.calls).toEqual([[frame, 0, 0, 1280, 800]]);
+
+        unmount();
+
+        expect(frame.close).toHaveBeenCalled();
+    });
+
+    it('says only that it reconnects while an attempt fails', () => {
         socket.connected = false;
+        socket.error = 'Could not connect to the browser view';
         socket.state = session({});
 
         render(<FlowBrowser active />);
 
         expect(screen.getByText('Connection lost, reconnecting')).toBeInTheDocument();
+        expect(screen.queryByText('Could not connect to the browser view')).not.toBeInTheDocument();
+    });
+
+    it('offers a retry once the socket gave up', async () => {
+        socket.connected = false;
+        socket.error = 'Could not connect to the browser view';
+        socket.stopped = true;
+
+        render(<FlowBrowser active />);
+        await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+        expect(screen.getByText('Could not connect to the browser view')).toBeInTheDocument();
+        expect(socket.retry).toHaveBeenCalled();
     });
 
     it('offers no takeover to a viewer who may not edit the flow', () => {
@@ -177,10 +225,12 @@ describe('FlowBrowser', () => {
         socket.state = session({ helpReason: 'Solve the captcha on the login page' });
 
         render(<FlowBrowser active />);
-        await userEvent.click(screen.getByRole('button', { name: 'Take control' }));
+        const help = screen.getByRole('alert');
+        await userEvent.click(within(help).getByRole('button', { name: 'Take control' }));
 
-        expect(screen.getByText('Agent needs help')).toBeInTheDocument();
-        expect(screen.getByText('Solve the captcha on the login page')).toBeInTheDocument();
+        expect(within(help).getByText('Agent needs help')).toBeInTheDocument();
+        expect(within(help).getByText('Solve the captcha on the login page')).toBeInTheDocument();
+        expect(screen.getAllByRole('button', { name: 'Take control' })).toHaveLength(1);
         expect(socket.send).toHaveBeenCalledWith({ type: 'take' });
     });
 
@@ -194,7 +244,10 @@ describe('FlowBrowser', () => {
             await userEvent.type(screen.getByRole('textbox', { name: 'Note for the agent' }), 'done');
             await userEvent.click(screen.getByRole('button', { name: 'Hand back to agent' }));
 
-            expect(screen.getByText('You are driving')).toBeInTheDocument();
+            expect(screen.getByRole('status')).toHaveTextContent(
+                'You are driving. The agent is paused until you hand control back.',
+            );
+            expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite');
             expect(socket.send).toHaveBeenCalledWith({ note: 'done', type: 'release' });
         });
 
@@ -345,28 +398,34 @@ describe('FlowBrowser', () => {
             expect(socket.send).toHaveBeenCalledWith({ deltaX: 0, deltaY: 120, type: 'wheel', x: 640, y: 400 });
         });
 
-        it('forwards printable input as text', () => {
+        it('forwards a printable key as a key that types its character', () => {
             render(<FlowBrowser active />);
-            const typed = fireEvent.keyDown(canvas(), { code: 'KeyA', key: 'a' });
-            fireEvent.keyUp(canvas(), { code: 'KeyA', key: 'a' });
+            const typed = fireEvent.keyDown(keyboard(), { code: 'KeyA', key: 'A', shiftKey: true });
+            fireEvent.keyUp(keyboard(), { code: 'KeyA', key: 'A', shiftKey: true });
 
             expect(typed).toBe(false);
-            expect(socket.send.mock.calls).toEqual([[{ text: 'a', type: 'text' }]]);
+            expect(socket.send.mock.calls).toEqual([
+                [{ action: 'down', code: 'KeyA', key: 'A', modifiers: 8, text: 'A', type: 'key' }],
+                [{ action: 'up', code: 'KeyA', key: 'A', modifiers: 8, type: 'key' }],
+            ]);
         });
 
-        it('forwards characters typed with AltGr as text', () => {
+        it('types characters made with AltGr without the Ctrl and Alt it reports', () => {
             render(<FlowBrowser active />);
-            fireEvent.keyDown(canvas(), { altKey: true, code: 'KeyQ', ctrlKey: true, key: '@' });
-            fireEvent.keyDown(canvas(), { code: 'KeyE', ctrlKey: true, key: '€', modifierAltGraph: true });
+            fireEvent.keyDown(keyboard(), { altKey: true, code: 'KeyQ', ctrlKey: true, key: '@' });
+            fireEvent.keyDown(keyboard(), { code: 'KeyE', ctrlKey: true, key: '€', modifierAltGraph: true });
 
-            expect(socket.send.mock.calls).toEqual([[{ text: '@', type: 'text' }], [{ text: '€', type: 'text' }]]);
+            expect(socket.send.mock.calls).toEqual([
+                [{ action: 'down', code: 'KeyQ', key: '@', modifiers: 0, text: '@', type: 'key' }],
+                [{ action: 'down', code: 'KeyE', key: '€', modifiers: 0, text: '€', type: 'key' }],
+            ]);
         });
 
         it('forwards other keys with their modifier bits', () => {
             render(<FlowBrowser active />);
-            const pressed = fireEvent.keyDown(canvas(), { code: 'Enter', key: 'Enter', shiftKey: true });
-            fireEvent.keyUp(canvas(), { code: 'Enter', key: 'Enter' });
-            fireEvent.keyDown(canvas(), { altKey: true, code: 'KeyA', ctrlKey: true, key: 'a', metaKey: true });
+            const pressed = fireEvent.keyDown(keyboard(), { code: 'Enter', key: 'Enter', shiftKey: true });
+            fireEvent.keyUp(keyboard(), { code: 'Enter', key: 'Enter' });
+            fireEvent.keyDown(keyboard(), { altKey: true, code: 'KeyA', ctrlKey: true, key: 'a', metaKey: true });
 
             expect(pressed).toBe(false);
             expect(socket.send.mock.calls).toEqual([
@@ -374,6 +433,57 @@ describe('FlowBrowser', () => {
                 [{ action: 'up', code: 'Enter', key: 'Enter', modifiers: 0, type: 'key' }],
                 [{ action: 'down', code: 'KeyA', key: 'a', modifiers: 7, type: 'key' }],
             ]);
+        });
+
+        it('pastes the clipboard text into the page', () => {
+            render(<FlowBrowser active />);
+            const shortcut = fireEvent.keyDown(keyboard(), { code: 'KeyV', ctrlKey: true, key: 'v' });
+            const pasted = fireEvent.paste(keyboard(), { clipboardData: { getData: () => 'p@ss word' } });
+
+            expect(shortcut).toBe(true);
+            expect(pasted).toBe(false);
+            expect(socket.send.mock.calls).toEqual([[{ text: 'p@ss word', type: 'text' }]]);
+        });
+
+        it('leaves a dead key and an IME composition to the input and types what they produce', () => {
+            render(<FlowBrowser active />);
+            const dead = fireEvent.keyDown(keyboard(), { code: 'Quote', key: 'Dead' });
+            fireEvent.input(keyboard(), { target: { value: 'é' } });
+            const composing = fireEvent.keyDown(keyboard(), { code: 'KeyN', isComposing: true, key: 'n' });
+            const processed = fireEvent.keyDown(keyboard(), { code: 'KeyI', key: 'Process' });
+            fireEvent.compositionStart(keyboard());
+            fireEvent.input(keyboard(), { target: { value: 'に' } });
+            fireEvent.compositionEnd(keyboard(), { data: 'に' });
+
+            expect([dead, composing, processed]).toEqual([true, true, true]);
+            expect(socket.send.mock.calls).toEqual([[{ text: 'é', type: 'text' }], [{ text: 'に', type: 'text' }]]);
+            expect(keyboard()).toHaveValue('');
+        });
+
+        it('lets Escape pressed twice in a row move the focus out of the page', () => {
+            render(<FlowBrowser active />);
+            keyboard().focus();
+            fireEvent.keyDown(keyboard(), { code: 'Escape', key: 'Escape' });
+            fireEvent.keyUp(keyboard(), { code: 'Escape', key: 'Escape' });
+
+            expect(keyboard()).toHaveFocus();
+
+            fireEvent.keyDown(keyboard(), { code: 'Escape', key: 'Escape' });
+
+            expect(keyboard()).not.toHaveFocus();
+            expect(socket.send.mock.calls).toEqual([
+                [{ action: 'down', code: 'Escape', key: 'Escape', modifiers: 0, type: 'key' }],
+                [{ action: 'up', code: 'Escape', key: 'Escape', modifiers: 0, type: 'key' }],
+            ]);
+            expect(keyboard()).toHaveAccessibleDescription(/Escape twice/);
+        });
+
+        it('focuses the keyboard input on a press on the page', () => {
+            render(<FlowBrowser active />);
+            placeCanvas();
+            fireEvent.pointerDown(canvas(), { button: 0, clientX: 320, clientY: 200 });
+
+            expect(keyboard()).toHaveFocus();
         });
 
         it('navigates to the address typed into the bar', async () => {
@@ -408,8 +518,16 @@ describe('FlowBrowser', () => {
         it('offers no takeover to a viewer who is not a flow admin', () => {
             render(<FlowBrowser active />);
 
-            expect(screen.getByText('Another user is driving')).toBeInTheDocument();
+            expect(screen.getByRole('status')).toHaveTextContent('Another user is driving. The agent is paused.');
             expect(screen.queryByRole('button', { name: 'Take control' })).not.toBeInTheDocument();
+        });
+
+        it('names the user in control', () => {
+            socket.state = session({ controller: 'Alice', controllerId: 9, humanControl: true });
+
+            render(<FlowBrowser active />);
+
+            expect(screen.getByRole('status')).toHaveTextContent('Alice is driving. The agent is paused.');
         });
 
         it('lets a flow admin take over', async () => {
