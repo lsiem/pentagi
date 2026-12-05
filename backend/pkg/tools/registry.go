@@ -242,7 +242,8 @@ var registryDefinitions = map[string]llms.FunctionDefinition{
 		Name: WebSessionHelpToolName,
 		Description: "Asks a human operator to take over the web_session browser, for a step you cannot do yourself " +
 			"such as a CAPTCHA, a second factor or credentials you do not have. Waits until the operator answers, " +
-			"then returns their note and the current page as web_session does. Ask only after trying yourself.",
+			"then returns their note and the current page as web_session does. " +
+			"Never guess or invent data a form asks for; ask instead.",
 		Parameters: reflector.Reflect(&WebSessionHelp{}),
 	},
 	GoogleToolName: {
