@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import FlowAgents from '@/features/flows/agents/flow-agents';
+import FlowBrowser from '@/features/flows/browser/flow-browser';
 import FlowDashboard from '@/features/flows/dashboard/flow-dashboard';
 import FlowFiles from '@/features/flows/files/flow-files';
 import FlowAssistantMessages from '@/features/flows/messages/flow-assistant-messages';
@@ -13,6 +14,8 @@ import FlowTerminal from '@/features/flows/terminal/flow-terminal';
 import FlowTools from '@/features/flows/tools/flow-tools';
 import FlowVectorStores from '@/features/flows/vector-stores/flow-vector-stores';
 import { useBreakpoint } from '@/hooks/use-breakpoint';
+import { useFlow } from '@/providers/flow-provider';
+import { useSystemSettings } from '@/providers/system-settings-provider';
 
 interface FlowTabsProps {
     activeTab: string;
@@ -21,6 +24,11 @@ interface FlowTabsProps {
 
 function FlowTabs({ activeTab, onTabChange }: FlowTabsProps) {
     const { isDesktop } = useBreakpoint();
+    const { flowData } = useFlow();
+    const { settings } = useSystemSettings();
+
+    const isBrowserEnabled = settings?.browserEnabled === true;
+    const needsHelp = Boolean(flowData?.flow?.browser?.helpReason);
 
     const previousActiveTabRef = useRef<string>(activeTab);
 
@@ -51,6 +59,20 @@ function FlowTabs({ activeTab, onTabChange }: FlowTabsProps) {
                         <TabsTrigger value="vectorStores">Vector Store</TabsTrigger>
                         <TabsTrigger value="files">Files</TabsTrigger>
                         <TabsTrigger value="screenshots">Screenshots</TabsTrigger>
+                        {isBrowserEnabled && (
+                            <TabsTrigger value="browser">
+                                Browser
+                                {needsHelp && (
+                                    <>
+                                        <span className="sr-only">, needs help</span>
+                                        <span
+                                            aria-hidden
+                                            className="bg-destructive size-1.5 rounded-full"
+                                        />
+                                    </>
+                                )}
+                            </TabsTrigger>
+                        )}
                     </TabsList>
                     <ScrollBar orientation="horizontal" />
                 </ScrollArea>
@@ -129,6 +151,15 @@ function FlowTabs({ activeTab, onTabChange }: FlowTabsProps) {
             >
                 <FlowScreenshots />
             </TabsContent>
+
+            {isBrowserEnabled && (
+                <TabsContent
+                    className="mt-1 flex-1 overflow-auto pr-4"
+                    value="browser"
+                >
+                    <FlowBrowser active={activeTab === 'browser'} />
+                </TabsContent>
+            )}
         </Tabs>
     );
 }

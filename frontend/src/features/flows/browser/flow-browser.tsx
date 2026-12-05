@@ -1,0 +1,271 @@
+import type { KeyboardEvent, PointerEvent } from 'react';
+
+import { ArrowLeft, Globe, RotateCw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { Input } from '@/components/ui/input';
+import { useFlow } from '@/providers/flow-provider';
+import { useUser } from '@/providers/user-provider';
+
+import { toViewport, VIEWPORT } from './browser-coordinates';
+import { useBrowserSocket } from './use-browser-socket';
+
+interface FlowBrowserProps {
+    active: boolean;
+}
+
+const MOUSE_BUTTONS = ['left', 'middle', 'right'] as const;
+
+// PointerEvent.buttons is a bitmask in another order than PointerEvent.button.
+const pressedButton = (buttons: number) => {
+    if (buttons & 1) {
+        return 'left';
+    }
+
+    if (buttons & 2) {
+        return 'right';
+    }
+
+    if (buttons & 4) {
+        return 'middle';
+    }
+
+    return '';
+};
+
+// Chromium's Input.dispatchKeyEvent modifier bits.
+const modifierBits = (event: KeyboardEvent) =>
+    (event.altKey ? 1 : 0) | (event.ctrlKey ? 2 : 0) | (event.metaKey ? 4 : 0) | (event.shiftKey ? 8 : 0);
+
+const isPrintable = (event: KeyboardEvent) => [...event.key].length === 1 && !event.ctrlKey && !event.metaKey;
+
+function FlowBrowser({ active }: FlowBrowserProps) {
+    const { flowId } = useFlow();
+    const { authInfo } = useUser();
+    const { connected, error, onFrame, send, state } = useBrowserSocket(flowId, active);
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const [draft, setDraft] = useState<null | { typed: string; url: string }>(null);
+    const [note, setNote] = useState('');
+
+    const privileges = authInfo?.privileges ?? [];
+    const isAdmin = privileges.includes('flows.admin');
+    const canTake = isAdmin || privileges.includes('flows.edit');
+    const isOpen = state?.active === true;
+    const you = isOpen && state.you;
+    const pageUrl = state?.url ?? '';
+    const address = draft?.url === pageUrl ? draft.typed : pageUrl;
+
+    useEffect(() => {
+        let latest = 0;
+
+        // Decoding is asynchronous, so a frame that finishes after a newer one is dropped.
+        return onFrame((jpeg) => {
+            const sequence = ++latest;
+
+            createImageBitmap(jpeg).then(
+                (bitmap) => {
+                    if (sequence === latest) {
+                        canvasRef.current?.getContext('2d')?.drawImage(bitmap, 0, 0, VIEWPORT.width, VIEWPORT.height);
+                    }
+
+                    bitmap.close();
+                },
+                () => undefined,
+            );
+        });
+    }, [onFrame]);
+
+    // React registers wheel listeners as passive, so preventDefault only works on a native one.
+    useEffect(() => {
+        const canvas = canvasRef.current;
+
+        if (!canvas || !you) {
+            return;
+        }
+
+        const onWheel = (event: WheelEvent) => {
+            event.preventDefault();
+
+            const point = toViewport(event.clientX, event.clientY, canvas.getBoundingClientRect());
+
+            if (point) {
+                send({ deltaX: event.deltaX, deltaY: event.deltaY, type: 'wheel', ...point });
+            }
+        };
+
+        canvas.addEventListener('wheel', onWheel, { passive: false });
+
+        return () => canvas.removeEventListener('wheel', onWheel);
+    }, [send, you]);
+
+    if (!isOpen) {
+        return (
+            <Empty>
+                <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                        <Globe />
+                    </EmptyMedia>
+                    <EmptyTitle>The agent has not opened a browser in this flow</EmptyTitle>
+                    <EmptyDescription>The live page appears here once the agent opens one</EmptyDescription>
+                </EmptyHeader>
+            </Empty>
+        );
+    }
+
+    const pointAt = (event: PointerEvent<HTMLCanvasElement>) =>
+        toViewport(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect());
+
+    const onPointerButton = (action: 'down' | 'up') => (event: PointerEvent<HTMLCanvasElement>) => {
+        const button = MOUSE_BUTTONS[event.button];
+        const point = pointAt(event);
+
+        if (!you || !button || !point) {
+            return;
+        }
+
+        event.preventDefault();
+
+        if (action === 'down') {
+            event.currentTarget.focus();
+        }
+
+        send({ action, button, type: 'mouse', ...point });
+    };
+
+    const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
+        const point = pointAt(event);
+
+        if (you && point) {
+            send({ action: 'move', button: pressedButton(event.buttons), type: 'mouse', ...point });
+        }
+    };
+
+    const onKey = (action: 'down' | 'up') => (event: KeyboardEvent<HTMLCanvasElement>) => {
+        if (!you) {
+            return;
+        }
+
+        event.preventDefault();
+
+        if (isPrintable(event)) {
+            if (action === 'down') {
+                send({ text: event.key, type: 'text' });
+            }
+
+            return;
+        }
+
+        send({ action, code: event.code, key: event.key, modifiers: modifierBits(event), type: 'key' });
+    };
+
+    const showTake = !you && (state.humanControl ? isAdmin : canTake);
+
+    return (
+        <div className="flex h-full flex-col gap-2">
+            {state.helpReason && (
+                <Alert>
+                    <AlertTitle>Agent needs help</AlertTitle>
+                    <AlertDescription>{state.helpReason}</AlertDescription>
+                </Alert>
+            )}
+
+            <div className="flex items-center gap-2">
+                <span className="text-muted-foreground text-sm whitespace-nowrap">
+                    {you ? 'You are driving' : state.humanControl ? 'Another user is driving' : 'The agent is driving'}
+                </span>
+                {showTake && (
+                    <Button
+                        onClick={() => send({ type: 'take' })}
+                        size="sm"
+                    >
+                        Take control
+                    </Button>
+                )}
+                {you && (
+                    <>
+                        <Input
+                            aria-label="Note for the agent"
+                            className="h-8"
+                            onChange={(event) => setNote(event.target.value)}
+                            placeholder="Note for the agent"
+                            value={note}
+                        />
+                        <Button
+                            onClick={() => {
+                                send({ note, type: 'release' });
+                                setNote('');
+                            }}
+                            size="sm"
+                        >
+                            Hand back to agent
+                        </Button>
+                    </>
+                )}
+            </div>
+
+            <form
+                className="flex items-center gap-1"
+                onSubmit={(event) => {
+                    event.preventDefault();
+
+                    if (you && address) {
+                        send({ type: 'navigate', url: address });
+                    }
+                }}
+            >
+                {you && (
+                    <>
+                        <Button
+                            aria-label="Back"
+                            onClick={() => send({ type: 'back' })}
+                            size="icon-sm"
+                            type="button"
+                            variant="ghost"
+                        >
+                            <ArrowLeft />
+                        </Button>
+                        <Button
+                            aria-label="Reload"
+                            onClick={() => send({ type: 'reload' })}
+                            size="icon-sm"
+                            type="button"
+                            variant="ghost"
+                        >
+                            <RotateCw />
+                        </Button>
+                    </>
+                )}
+                <Input
+                    aria-label="Address"
+                    className="h-8"
+                    onChange={(event) => setDraft({ typed: event.target.value, url: pageUrl })}
+                    readOnly={!you}
+                    title={state.title}
+                    value={address}
+                />
+            </form>
+
+            {!connected && <p className="text-muted-foreground text-sm">Connection lost, reconnecting</p>}
+            {error && <p className="text-destructive text-sm">{error}</p>}
+
+            <canvas
+                className="focus-visible:ring-ring min-h-0 w-full flex-1 bg-black object-contain outline-none focus-visible:ring-1"
+                height={VIEWPORT.height}
+                onContextMenu={(event) => you && event.preventDefault()}
+                onKeyDown={onKey('down')}
+                onKeyUp={onKey('up')}
+                onPointerDown={onPointerButton('down')}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerButton('up')}
+                ref={canvasRef}
+                tabIndex={you ? 0 : undefined}
+                width={VIEWPORT.width}
+            />
+        </div>
+    );
+}
+
+export default FlowBrowser;

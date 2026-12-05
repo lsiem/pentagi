@@ -165,6 +165,10 @@ describe('useFlowSideTab', () => {
         expect(result.current.central.resolvedTab, 'the central panel kept its own tab').toBe('dashboard');
     });
 
+    it('accepts the browser as a side tab', () => {
+        expect(renderFlowPage('/flows/1?side=browser').result.current.side.resolvedTab).toBe('browser');
+    });
+
     it('opens the terminal when the address names no side tab', () => {
         expect(renderFlowPage('/flows/1').result.current.side.resolvedTab).toBe('terminal');
     });
