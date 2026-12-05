@@ -21,6 +21,7 @@ const (
 	MemoristToolName           = "memorist"
 	MemoristResultToolName     = "memorist_result"
 	BrowserToolName            = "browser"
+	WebSessionToolName         = "web_session"
 	GoogleToolName             = "google"
 	DuckDuckGoToolName         = "duckduckgo"
 	TavilyToolName             = "tavily"
@@ -133,6 +134,7 @@ var toolsTypeMapping = map[string]ToolType{
 	SubtaskPatchToolName:       StoreAgentResultToolType,
 	TerminalToolName:           EnvironmentToolType,
 	FileToolName:               EnvironmentToolType,
+	WebSessionToolName:         EnvironmentToolType,
 	GetFlowStatusToolName:      EnvironmentToolType,
 	StopFlowToolName:           EnvironmentToolType,
 	SubmitFlowInputToolName:    EnvironmentToolType,
@@ -149,6 +151,7 @@ var reflector = &jsonschema.Reflector{
 var allowedSummarizingToolsResult = []string{
 	TerminalToolName,
 	BrowserToolName,
+	WebSessionToolName,
 }
 
 // Results later subtasks recall from memory; losing the search agent's findings degrades them silently.
@@ -220,6 +223,17 @@ var registryDefinitions = map[string]llms.FunctionDefinition{
 		Name:        BrowserToolName,
 		Description: "Opens a browser to look for additional information from the web site",
 		Parameters:  reflector.Reflect(&Browser{}),
+	},
+	WebSessionToolName: {
+		Name: WebSessionToolName,
+		Description: "Drives one browser tab that persists between calls and that a human operator can watch and take over. " +
+			"Use it for pages that need interaction: logging in, filling and submitting forms, clicking through a single-page app. " +
+			"Every action returns the page as text in which each interactive element carries a number in brackets; " +
+			"pass that number as 'ref' to click, type or select. Numbers are valid only for the latest result: " +
+			"after any action, use the numbers of that action's result. " +
+			"If a human operated the browser since your last action, the result says so first. " +
+			"For reading a page once, the browser tool is cheaper.",
+		Parameters: reflector.Reflect(&WebSessionAction{}),
 	},
 	GoogleToolName: {
 		Name: GoogleToolName,
@@ -463,7 +477,7 @@ func getMessageType(name string) database.MsglogType {
 		return database.MsglogTypeTerminal
 	case FileToolName:
 		return database.MsglogTypeFile
-	case BrowserToolName:
+	case BrowserToolName, WebSessionToolName:
 		return database.MsglogTypeBrowser
 	case MemoristToolName, SearchToolName, GoogleToolName, DuckDuckGoToolName, TavilyToolName, FirecrawlToolName,
 		TraversaalToolName, PerplexityToolName, SearxngToolName, SploitusToolName, WebSearchToolName,
@@ -484,7 +498,7 @@ func getMessageResultFormat(name string) database.MsglogResultFormat {
 	switch name {
 	case TerminalToolName:
 		return database.MsglogResultFormatTerminal
-	case FileToolName, BrowserToolName:
+	case FileToolName, BrowserToolName, WebSessionToolName:
 		return database.MsglogResultFormatPlain
 	default:
 		return database.MsglogResultFormatMarkdown

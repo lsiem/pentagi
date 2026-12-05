@@ -78,7 +78,7 @@ A new tool beside `browser`, named `web_session` (author's call), offered to eve
 | `read` | return the current page as text |
 | `click`, `type`, `press`, `select` | act on an element or send a key |
 | `scroll`, `back` | move within the page or history |
-| `request_help` | hand over to a human with a reason |
+| (`web_session_help`, a separate tool) | hand over to a human with a reason |
 
 Every action returns the same shape: the current URL and title, then the page as text — a compact markdown rendering in which each interactive element (link, button, input, select) carries a short numeric reference the agent passes to `click`/`type`/`select`. References are valid for the snapshot they came from; an action on a stale reference returns an error telling the agent to `read` again. Output is capped in size like other tool results.
 
@@ -88,7 +88,7 @@ The same private-address rules that `browser.go` applies when choosing a scraper
 
 ### Asking for help
 
-`request_help` is offered only when `ASK_USER` is true. It is **not** a barrier tool. `ask` exists only for the primary agent, whose chain is the one a user's input is written into; the agents that hold `web_session` are specialists and the assistant, and a barrier there would end the specialist's chain and lose the context that explains what it was doing on the page. Instead `request_help` blocks in place, inside the calling agent's chain:
+Asking for help is a tool of its own, `web_session_help`, offered beside `web_session` only when `ASK_USER` is true; it is not an action of `web_session` because its absence without `ASK_USER` and its message logged as `ask` are per-tool properties in `registry.go`, and a per-action variant would need two schemas for one tool. It is **not** a barrier tool. `ask` exists only for the primary agent, whose chain is the one a user's input is written into; the agents that hold `web_session` are specialists and the assistant, and a barrier there would end the specialist's chain and lose the context that explains what it was doing on the page. Instead `web_session_help` blocks in place, inside the calling agent's chain:
 
 1. It records the reason on the session, writes it to the flow's message log (the assistant's log when the assistant called it) and sets the flow — or the assistant — to `waiting`.
 2. It waits, honouring the tool context, until the request is resolved. No tool deadline may apply to this wait; the builder confirms that none does on the path it takes.
@@ -162,7 +162,7 @@ Socket handling lives in a hook under the feature; the tab follows the placement
 
 ### Prompts
 
-The agent prompts that describe `browser` gain a short section: prefer `browser` for reading a URL, use `web_session` when a page must be operated or a login must persist, and call `request_help` — rather than guessing or inventing data — when a CAPTCHA appears or a form needs information the agent was not given.
+The agent prompts that describe `browser` gain a short section: prefer `browser` for reading a URL, use `web_session` when a page must be operated or a login must persist, and call `web_session_help` — rather than guessing or inventing data — when a CAPTCHA appears or a form needs information the agent was not given.
 
 ### Failure behaviour
 
@@ -173,7 +173,7 @@ The agent prompts that describe `browser` gain a short section: prefer `browser`
 ### Testing
 
 - `pkg/browser`: sessions, control hand-over and blocking against a fake CDP target behind an interface, with context-aware doubles; the suite that needs a real Chromium skips itself when none is reachable, as `pkg/docker` does.
-- Tool: through `Handle`, including stale references, the blocked-while-human path, each row of the control table, `request_help` being absent when `ASK_USER` is false, and a password input's value being absent from the snapshot.
+- Tool: through `Handle`, including stale references, the blocked-while-human path, each row of the control table, `web_session_help` being absent when `ASK_USER` is false, and a password input's value being absent from the snapshot.
 - Server: the WebSocket handler via `httptest` — privilege checks, input refused without control, and a test that typed text appears in no log record.
 - Frontend: Vitest for the hook and coordinate mapping; a mock-tier Playwright spec with a cassette that replays a few frames and state changes.
 

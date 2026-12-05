@@ -17,6 +17,7 @@ import (
 	_ "time/tzdata"
 
 	"pentagi/migrations"
+	"pentagi/pkg/browser"
 	"pentagi/pkg/config"
 	"pentagi/pkg/controller"
 	"pentagi/pkg/database"
@@ -228,7 +229,27 @@ func main() {
 		logrus.WithError(err).Fatal("LLM provider controller initialization failed")
 	}
 	subscriptions := subscriptions.NewSubscriptionsController()
-	controller := controller.NewFlowController(queries, cfg, client, providers, subscriptions)
+
+	// An unreachable browser service disables the feature instead of failing the boot.
+	var browserDriver browser.Driver
+	if cfg.BrowserURL != "" {
+		connectCtx, cancelConnect := context.WithTimeout(ctx, 30*time.Second)
+		driver, err := browser.NewCDPDriver(connectCtx, cfg.BrowserURL)
+		cancelConnect()
+		if err != nil {
+			logrus.WithError(err).Error("Browser service is unreachable, the interactive browser is disabled")
+		} else {
+			browserDriver = driver
+			defer func() {
+				if err := driver.Close(); err != nil {
+					logrus.WithError(err).Warn("failed to close the browser service connection")
+				}
+			}()
+		}
+	}
+	browsers := browser.NewManager(browserDriver, cfg.BrowserMaxSessions)
+
+	controller := controller.NewFlowController(queries, cfg, client, providers, subscriptions, browsers)
 
 	if err := controller.LoadFlows(ctx); err != nil {
 		logrus.WithError(err).Fatal("Active flows restoration failed")

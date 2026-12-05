@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	webbrowser "pentagi/pkg/browser"
 	"pentagi/pkg/config"
 	"pentagi/pkg/database"
 	"pentagi/pkg/database/knowledge/limits"
@@ -591,12 +592,12 @@ func toolsAgentExecutorCases() ([]toolsAgentExecutorCase, func(ExecutorHandler) 
 			factory: "GetAssistantExecutor",
 			build:   assistant(false),
 			tools: map[string]string{
-				"terminal": "", "file": "", "browser": "", "web_search": "",
+				"terminal": "", "file": "", "browser": "", "web_session": "", "web_search": "",
 				"search_in_memory": "", "search_guide": "", "search_answer": "", "search_code": "",
 				"get_flow_status": "", "stop_flow": "", "submit_flow_input": "", "patch_flow_subtasks": "", "wait_flow_completion": "",
 			},
 			optional: []string{
-				"browser", "web_search", "search_in_memory", "search_guide", "search_answer", "search_code",
+				"browser", "web_session", "web_search", "search_in_memory", "search_guide", "search_answer", "search_code",
 				"stop_flow", "submit_flow_input", "patch_flow_subtasks", "wait_flow_completion",
 			},
 			required: []string{"Adviser", "Coder", "Installer", "Memorist", "Pentester", "Searcher"},
@@ -607,13 +608,13 @@ func toolsAgentExecutorCases() ([]toolsAgentExecutorCase, func(ExecutorHandler) 
 			variant: "using agents",
 			build:   assistant(true),
 			tools: map[string]string{
-				"terminal": "", "file": "", "browser": "", "web_search": "",
+				"terminal": "", "file": "", "browser": "", "web_session": "", "web_search": "",
 				"advice": "Adviser", "coder": "Coder", "maintenance": "Installer",
 				"memorist": "Memorist", "pentester": "Pentester", "search": "Searcher",
 				"get_flow_status": "", "stop_flow": "", "submit_flow_input": "", "patch_flow_subtasks": "", "wait_flow_completion": "",
 			},
 			optional: []string{
-				"browser", "web_search", "stop_flow", "submit_flow_input", "patch_flow_subtasks", "wait_flow_completion",
+				"browser", "web_session", "web_search", "stop_flow", "submit_flow_input", "patch_flow_subtasks", "wait_flow_completion",
 			},
 			sandbox: true,
 		},
@@ -646,9 +647,9 @@ func toolsAgentExecutorCases() ([]toolsAgentExecutorCase, func(ExecutorHandler) 
 			},
 			tools: map[string]string{
 				"maintenance_result": "MaintenanceResult", "advice": "Adviser", "memorist": "Memorist", "search": "Searcher",
-				"terminal": "", "file": "", "browser": "", "store_guide": "", "search_guide": "",
+				"terminal": "", "file": "", "browser": "", "web_session": "", "store_guide": "", "search_guide": "",
 			},
-			optional: []string{"browser", "store_guide", "search_guide"},
+			optional: []string{"browser", "web_session", "store_guide", "search_guide"},
 			barriers: []string{"maintenance_result"},
 			required: []string{"MaintenanceResult", "Adviser", "Memorist", "Searcher"},
 			sandbox:  true,
@@ -666,9 +667,9 @@ func toolsAgentExecutorCases() ([]toolsAgentExecutorCase, func(ExecutorHandler) 
 			tools: map[string]string{
 				"code_result": "CodeResult", "advice": "Adviser", "maintenance": "Installer",
 				"memorist": "Memorist", "search": "Searcher",
-				"terminal": "", "file": "", "browser": "", "search_code": "", "store_code": "", "graphiti_search": "",
+				"terminal": "", "file": "", "browser": "", "web_session": "", "search_code": "", "store_code": "", "graphiti_search": "",
 			},
-			optional: []string{"browser", "search_code", "store_code", "graphiti_search"},
+			optional: []string{"browser", "web_session", "search_code", "store_code", "graphiti_search"},
 			barriers: []string{"code_result"},
 			required: []string{"CodeResult", "Adviser", "Installer", "Memorist", "Searcher"},
 			sandbox:  true,
@@ -686,10 +687,10 @@ func toolsAgentExecutorCases() ([]toolsAgentExecutorCase, func(ExecutorHandler) 
 			tools: map[string]string{
 				"hack_result": "HackResult", "advice": "Adviser", "coder": "Coder", "maintenance": "Installer",
 				"memorist": "Memorist", "search": "Searcher",
-				"terminal": "", "file": "", "browser": "", "store_guide": "", "search_guide": "",
+				"terminal": "", "file": "", "browser": "", "web_session": "", "store_guide": "", "search_guide": "",
 				"graphiti_search": "", "web_search": "",
 			},
-			optional: []string{"browser", "store_guide", "search_guide", "graphiti_search", "web_search"},
+			optional: []string{"browser", "web_session", "store_guide", "search_guide", "graphiti_search", "web_search"},
 			barriers: []string{"hack_result"},
 			required: []string{"HackResult", "Adviser", "Coder", "Installer", "Memorist", "Searcher"},
 			sandbox:  true,
@@ -705,9 +706,9 @@ func toolsAgentExecutorCases() ([]toolsAgentExecutorCase, func(ExecutorHandler) 
 			},
 			tools: map[string]string{
 				"search_result": "SearchResult", "memorist": "Memorist",
-				"browser": "", "web_search": "", "search_answer": "", "store_answer": "",
+				"browser": "", "web_session": "", "web_search": "", "search_answer": "", "store_answer": "",
 			},
-			optional: []string{"browser", "web_search", "search_answer", "store_answer"},
+			optional: []string{"browser", "web_session", "web_search", "search_answer", "store_answer"},
 			barriers: []string{"search_result"},
 			required: []string{"SearchResult", "Memorist"},
 			task:     task, subtask: subtask,
@@ -722,9 +723,9 @@ func toolsAgentExecutorCases() ([]toolsAgentExecutorCase, func(ExecutorHandler) 
 			},
 			tools: map[string]string{
 				"subtask_list": "SubtaskList", "memorist": "Memorist", "search": "Searcher",
-				"terminal": "", "file": "", "browser": "",
+				"terminal": "", "file": "", "browser": "", "web_session": "",
 			},
-			optional: []string{"browser"},
+			optional: []string{"browser", "web_session"},
 			barriers: []string{"subtask_list"},
 			required: []string{"SubtaskList", "Memorist"},
 			sandbox:  true,
@@ -740,9 +741,9 @@ func toolsAgentExecutorCases() ([]toolsAgentExecutorCase, func(ExecutorHandler) 
 			},
 			tools: map[string]string{
 				"subtask_patch": "SubtaskPatch", "memorist": "Memorist", "search": "Searcher",
-				"terminal": "", "file": "", "browser": "",
+				"terminal": "", "file": "", "browser": "", "web_session": "",
 			},
-			optional: []string{"browser"},
+			optional: []string{"browser", "web_session"},
 			barriers: []string{"subtask_patch"},
 			required: []string{"SubtaskPatch", "Memorist"},
 			sandbox:  true,
@@ -773,9 +774,9 @@ func toolsAgentExecutorCases() ([]toolsAgentExecutorCase, func(ExecutorHandler) 
 			},
 			tools: map[string]string{
 				"enricher_result": "EnricherResult", "terminal": "", "file": "",
-				"search_in_memory": "", "graphiti_search": "", "browser": "",
+				"search_in_memory": "", "graphiti_search": "", "browser": "", "web_session": "",
 			},
-			optional: []string{"search_in_memory", "graphiti_search", "browser"},
+			optional: []string{"search_in_memory", "graphiti_search", "browser", "web_session"},
 			barriers: []string{"enricher_result"},
 			required: []string{"EnricherResult"},
 			sandbox:  true,
@@ -821,6 +822,7 @@ func toolsAgentFlow(t *testing.T, everyService bool) *flowToolsExecutor {
 	fte.store = newFakeVectorStore(t, &fakeVectorConn{}, &fakeEmbedder{})
 	fte.embedder = &fakeEmbedder{}
 	fte.SetGraphitiClient(graphitiClient)
+	fte.SetBrowserSessions(newRecordingBrowserSessions(&fakeBrowserPage{}))
 	return fte
 }
 
@@ -994,6 +996,45 @@ func TestTools_GetExecutors_RequireWhatTheyUse(t *testing.T) {
 			assert.Contains(t, err.Error(), "failed to get container 42")
 		})
 	}
+}
+
+func toolsAssertWebSessionOffered(t *testing.T, factory string) {
+	t.Helper()
+	cases, _ := toolsAgentExecutorCases()
+	idx := slices.IndexFunc(cases, func(tc toolsAgentExecutorCase) bool { return tc.factory == factory })
+	require.NotEqual(t, -1, idx, "no executor case for %s", factory)
+
+	for _, tt := range []struct {
+		name     string
+		sessions BrowserSessions
+		want     bool
+	}{
+		{"with the browser service configured", newRecordingBrowserSessions(&fakeBrowserPage{}), true},
+		{"without the browser service", webbrowser.NewManager(nil, 10), false},
+		{"without browser sessions", nil, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fte := toolsAgentFlow(t, true)
+			fte.SetBrowserSessions(tt.sessions)
+
+			executor, err := cases[idx].build(fte, true, "")
+			require.NoError(t, err)
+
+			var names []string
+			for _, tool := range executor.Tools() {
+				names = append(names, tool.Function.Name)
+			}
+			assert.Equal(t, tt.want, slices.Contains(names, "web_session"), "web_session among %v", names)
+		})
+	}
+}
+
+func TestTools_GetPentesterExecutor_OffersWebSessionOnlyWhenEnabled(t *testing.T) {
+	toolsAssertWebSessionOffered(t, "GetPentesterExecutor")
+}
+
+func TestTools_GetAssistantExecutor_OffersWebSessionOnlyWhenEnabled(t *testing.T) {
+	toolsAssertWebSessionOffered(t, "GetAssistantExecutor")
 }
 
 func TestTools_Functions_ScansWhatTheDatabaseDriverReturns(t *testing.T) {

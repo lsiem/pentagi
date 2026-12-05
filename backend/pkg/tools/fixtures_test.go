@@ -17,12 +17,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	webbrowser "pentagi/pkg/browser"
 	"pentagi/pkg/database"
 	"pentagi/pkg/docker"
 	"pentagi/pkg/graph/model"
@@ -903,4 +905,182 @@ func fakeScraper(t *testing.T, target string, pages map[string]scraperAnswer) *h
 	t.Cleanup(ts.Close)
 
 	return ts
+}
+
+// --- Browser sessions ---
+
+// browserScreenshotRecorder stands in for the screenshot table and, like it, refuses a done context.
+type browserScreenshotRecorder struct {
+	mu       sync.Mutex
+	err      error
+	calls    int
+	lastName string
+	lastURL  string
+	lastTask *int64
+	lastSub  *int64
+}
+
+func (m *browserScreenshotRecorder) PutScreenshot(ctx context.Context, name, url string, taskID, subtaskID *int64) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.calls++
+	m.lastName = name
+	m.lastURL = url
+	m.lastTask = taskID
+	m.lastSub = subtaskID
+	return 1, m.err
+}
+
+// fakeBrowserPage serves the elements registered for its current URL and records every call but
+// Location and Elements, which each action makes.
+type fakeBrowserPage struct {
+	mu       sync.Mutex
+	url      string
+	title    string
+	elements map[string][]webbrowser.Element
+	calls    []string
+	failWith error
+}
+
+func (p *fakeBrowserPage) record(ctx context.Context, call string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.calls = append(p.calls, call)
+	return p.failWith
+}
+
+func (p *fakeBrowserPage) Calls() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.calls)
+}
+
+func (p *fakeBrowserPage) Navigate(ctx context.Context, url string) error {
+	if err := p.record(ctx, "Navigate "+url); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.url = url
+	return nil
+}
+
+func (p *fakeBrowserPage) Back(ctx context.Context) error   { return p.record(ctx, "Back") }
+func (p *fakeBrowserPage) Reload(ctx context.Context) error { return p.record(ctx, "Reload") }
+
+func (p *fakeBrowserPage) Location(ctx context.Context) (string, string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.url, p.title, p.failWith
+}
+
+func (p *fakeBrowserPage) Elements(ctx context.Context) ([]webbrowser.Element, string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.elements[p.url]), "page text", p.failWith
+}
+
+func (p *fakeBrowserPage) Click(ctx context.Context, nodeID int64) error {
+	return p.record(ctx, fmt.Sprintf("Click %d", nodeID))
+}
+
+func (p *fakeBrowserPage) Type(ctx context.Context, nodeID int64, text string) error {
+	return p.record(ctx, fmt.Sprintf("Type %d %s", nodeID, text))
+}
+
+func (p *fakeBrowserPage) Select(ctx context.Context, nodeID int64, value string) error {
+	return p.record(ctx, fmt.Sprintf("Select %d %s", nodeID, value))
+}
+
+func (p *fakeBrowserPage) Press(ctx context.Context, key string) error {
+	return p.record(ctx, "Press "+key)
+}
+
+func (p *fakeBrowserPage) Scroll(ctx context.Context, deltaY float64) error {
+	return p.record(ctx, fmt.Sprintf("Scroll %g", deltaY))
+}
+
+func (p *fakeBrowserPage) Screenshot(ctx context.Context) ([]byte, error) {
+	if err := p.record(ctx, "Screenshot"); err != nil {
+		return nil, err
+	}
+	return []byte("\x89PNG"), nil
+}
+
+func (p *fakeBrowserPage) StartScreencast(ctx context.Context, _ func([]byte)) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return func() {}, nil
+}
+
+func (p *fakeBrowserPage) DispatchMouse(ctx context.Context, _ webbrowser.MouseEvent) error {
+	return p.record(ctx, "DispatchMouse")
+}
+
+func (p *fakeBrowserPage) DispatchWheel(ctx context.Context, _ webbrowser.WheelEvent) error {
+	return p.record(ctx, "DispatchWheel")
+}
+
+func (p *fakeBrowserPage) DispatchKey(ctx context.Context, _ webbrowser.KeyEvent) error {
+	return p.record(ctx, "DispatchKey")
+}
+
+func (p *fakeBrowserPage) InsertText(ctx context.Context, _ string) error {
+	return p.record(ctx, "InsertText")
+}
+
+func (p *fakeBrowserPage) Close() error { return nil }
+
+// fakeBrowserDriver hands out the one page it was given.
+type fakeBrowserDriver struct {
+	page *fakeBrowserPage
+}
+
+func (d *fakeBrowserDriver) NewPage(ctx context.Context) (webbrowser.Page, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return d.page, nil
+}
+
+func (d *fakeBrowserDriver) Close() error { return nil }
+
+// recordingBrowserSessions is a real manager over a fake driver that records Discard.
+type recordingBrowserSessions struct {
+	*webbrowser.Manager
+
+	mu        sync.Mutex
+	discarded []int64
+}
+
+func newRecordingBrowserSessions(page *fakeBrowserPage) *recordingBrowserSessions {
+	return &recordingBrowserSessions{Manager: webbrowser.NewManager(&fakeBrowserDriver{page: page}, 10)}
+}
+
+func (s *recordingBrowserSessions) Discard(flowID int64) {
+	s.mu.Lock()
+	s.discarded = append(s.discarded, flowID)
+	s.mu.Unlock()
+	s.Manager.Discard(flowID)
+}
+
+func (s *recordingBrowserSessions) Discarded() []int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.discarded)
 }

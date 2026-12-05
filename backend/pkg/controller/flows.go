@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"pentagi/pkg/browser"
 	"pentagi/pkg/config"
 	"pentagi/pkg/database"
 	"pentagi/pkg/docker"
@@ -125,21 +126,22 @@ func (e *flowEntry) available() bool {
 }
 
 type flowController struct {
-	db     database.Querier
-	mx     *sync.Mutex
-	cfg    *config.Config
-	flows  map[int64]*flowEntry
-	docker docker.DockerClient
-	provs  providers.ProviderController
-	subs   subscriptions.SubscriptionsController
-	alc    AgentLogController
-	mlc    MsgLogController
-	aslc   AssistantLogController
-	slc    SearchLogController
-	tlc    TermLogController
-	vslc   VectorStoreLogController
-	tclc   ToolCallLogController
-	sc     ScreenshotController
+	db       database.Querier
+	mx       *sync.Mutex
+	cfg      *config.Config
+	flows    map[int64]*flowEntry
+	docker   docker.DockerClient
+	provs    providers.ProviderController
+	subs     subscriptions.SubscriptionsController
+	browsers *browser.Manager
+	alc      AgentLogController
+	mlc      MsgLogController
+	aslc     AssistantLogController
+	slc      SearchLogController
+	tlc      TermLogController
+	vslc     VectorStoreLogController
+	tclc     ToolCallLogController
+	sc       ScreenshotController
 
 	build func(ctx context.Context, flow database.Flow, fwc newFlowWorkerCtx, commit func() error) (FlowWorker, error)
 }
@@ -150,24 +152,26 @@ func NewFlowController(
 	docker docker.DockerClient,
 	provs providers.ProviderController,
 	subs subscriptions.SubscriptionsController,
+	browsers *browser.Manager,
 ) FlowController {
 	return &flowController{
-		db:     db,
-		mx:     &sync.Mutex{},
-		cfg:    cfg,
-		flows:  make(map[int64]*flowEntry),
-		docker: docker,
-		provs:  provs,
-		subs:   subs,
-		alc:    NewAgentLogController(db),
-		mlc:    NewMsgLogController(db),
-		aslc:   NewAssistantLogController(db),
-		slc:    NewSearchLogController(db),
-		tlc:    NewTermLogController(db),
-		vslc:   NewVectorStoreLogController(db),
-		tclc:   NewToolCallLogController(db),
-		sc:     NewScreenshotController(db),
-		build:  buildFlowWorker,
+		db:       db,
+		mx:       &sync.Mutex{},
+		cfg:      cfg,
+		flows:    make(map[int64]*flowEntry),
+		docker:   docker,
+		provs:    provs,
+		subs:     subs,
+		browsers: browsers,
+		alc:      NewAgentLogController(db),
+		mlc:      NewMsgLogController(db),
+		aslc:     NewAssistantLogController(db),
+		slc:      NewSearchLogController(db),
+		tlc:      NewTermLogController(db),
+		vslc:     NewVectorStoreLogController(db),
+		tclc:     NewToolCallLogController(db),
+		sc:       NewScreenshotController(db),
+		build:    buildFlowWorker,
 	}
 }
 
@@ -384,11 +388,12 @@ func (fc *flowController) failFlow(ctx context.Context, flow database.Flow, caus
 
 func (fc *flowController) flowWorkerCtx() flowWorkerCtx {
 	return flowWorkerCtx{
-		db:     fc.db,
-		cfg:    fc.cfg,
-		docker: fc.docker,
-		provs:  fc.provs,
-		subs:   fc.subs,
+		db:       fc.db,
+		cfg:      fc.cfg,
+		docker:   fc.docker,
+		provs:    fc.provs,
+		subs:     fc.subs,
+		browsers: fc.browsers,
 		flowProviderControllers: flowProviderControllers{
 			mlc:  fc.mlc,
 			aslc: fc.aslc,

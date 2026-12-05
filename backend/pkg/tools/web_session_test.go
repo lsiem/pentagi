@@ -1,0 +1,274 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	webbrowser "pentagi/pkg/browser"
+)
+
+const webSessionFlowID = int64(9)
+
+type webSessionRig struct {
+	tool     Tool
+	page     *fakeBrowserPage
+	sessions *recordingBrowserSessions
+	scp      *browserScreenshotRecorder
+	dataDir  string
+}
+
+func newWebSessionRig(t *testing.T) *webSessionRig {
+	t.Helper()
+	page := &fakeBrowserPage{
+		url:   "https://t.example/",
+		title: "Start",
+		elements: map[string][]webbrowser.Element{
+			"https://t.example/": {
+				{NodeID: 41, Role: "link", Name: "Home"},
+				{NodeID: 57, Role: "button", Name: "Sign in"},
+			},
+			"https://t.example/next": {
+				{NodeID: 88, Role: "button", Name: "Continue"},
+			},
+		},
+	}
+	sessions := newRecordingBrowserSessions(page)
+	scp := &browserScreenshotRecorder{}
+	dataDir := t.TempDir()
+	task, subtask := int64(3), int64(5)
+	return &webSessionRig{
+		tool:     NewWebSessionTool(webSessionFlowID, &task, &subtask, dataDir, sessions, scp),
+		page:     page,
+		sessions: sessions,
+		scp:      scp,
+		dataDir:  dataDir,
+	}
+}
+
+func (r *webSessionRig) handle(t *testing.T, args map[string]any) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	result, err := r.tool.Handle(ctx, WebSessionToolName, mustJSON(args))
+	if err != nil {
+		t.Fatalf("Handle(%v) error = %v", args, err)
+	}
+	return result
+}
+
+func (r *webSessionRig) session(t *testing.T) *webbrowser.Session {
+	t.Helper()
+	s, err := r.sessions.Acquire(t.Context(), webSessionFlowID)
+	if err != nil {
+		t.Fatalf("Acquire() error = %v", err)
+	}
+	return s
+}
+
+func TestWebSession_Handle_OpenReturnsSnapshot(t *testing.T) {
+	rig := newWebSessionRig(t)
+
+	result := rig.handle(t, map[string]any{"action": "open", "url": "https://t.example/", "message": "m"})
+
+	if !strings.HasPrefix(result, "URL: https://t.example/\n") {
+		t.Errorf("result = %q, want it to begin with the page URL", result)
+	}
+	if !strings.Contains(result, `[2] button "Sign in"`) {
+		t.Errorf("result = %q, want the page's elements with their references", result)
+	}
+	if calls := rig.page.Calls(); !slices.Contains(calls, "Navigate https://t.example/") {
+		t.Errorf("page calls = %v, want a navigation to https://t.example/", calls)
+	}
+}
+
+func TestWebSession_Handle_OpenRefusesNonWebSchemes(t *testing.T) {
+	for _, url := range []string{"file:///etc/passwd", "chrome://settings", "javascript:alert(1)", "data:text/html,x"} {
+		t.Run(url, func(t *testing.T) {
+			rig := newWebSessionRig(t)
+
+			result := rig.handle(t, map[string]any{"action": "open", "url": url, "message": "m"})
+
+			if !strings.Contains(result, "only http and https URLs") {
+				t.Errorf("result = %q, want the refusal of a non-web URL", result)
+			}
+			for _, call := range rig.page.Calls() {
+				if strings.HasPrefix(call, "Navigate") {
+					t.Errorf("page recorded %q, want no navigation", call)
+				}
+			}
+		})
+	}
+}
+
+func TestWebSession_Handle_ClickUsesNodeOfReference(t *testing.T) {
+	rig := newWebSessionRig(t)
+	rig.handle(t, map[string]any{"action": "read", "message": "m"})
+
+	rig.handle(t, map[string]any{"action": "click", "ref": 2, "message": "m"})
+
+	if calls := rig.page.Calls(); !slices.Contains(calls, "Click 57") {
+		t.Errorf("page calls = %v, want Click 57", calls)
+	}
+}
+
+func TestWebSession_Handle_StaleReferenceAsksToReadAgain(t *testing.T) {
+	rig := newWebSessionRig(t)
+	rig.handle(t, map[string]any{"action": "read", "message": "m"})
+
+	result := rig.handle(t, map[string]any{"action": "click", "ref": 9, "message": "m"})
+
+	if !strings.Contains(result, "read the page again") {
+		t.Errorf("result = %q, want it to ask for a fresh read", result)
+	}
+	for _, call := range rig.page.Calls() {
+		if strings.HasPrefix(call, "Click") {
+			t.Errorf("page recorded %q, want no click", call)
+		}
+	}
+}
+
+func TestWebSession_Handle_ReferencesExpireAfterNavigation(t *testing.T) {
+	rig := newWebSessionRig(t)
+	rig.handle(t, map[string]any{"action": "read", "message": "m"})
+	rig.handle(t, map[string]any{"action": "open", "url": "https://t.example/next", "message": "m"})
+
+	rig.handle(t, map[string]any{"action": "click", "ref": 1, "message": "m"})
+
+	calls := rig.page.Calls()
+	if !slices.Contains(calls, "Click 88") {
+		t.Errorf("page calls = %v, want Click 88 from the new page", calls)
+	}
+	if slices.Contains(calls, "Click 41") {
+		t.Errorf("page calls = %v, want no click on the first page's element", calls)
+	}
+}
+
+func TestWebSession_Handle_PrefixesResultAfterHumanIntervention(t *testing.T) {
+	rig := newWebSessionRig(t)
+	s := rig.session(t)
+	if err := s.Take(7, false); err != nil {
+		t.Fatalf("Take() error = %v", err)
+	}
+	if err := s.Release(7, "logged in"); err != nil {
+		t.Fatalf("Release() error = %v", err)
+	}
+
+	result := rig.handle(t, map[string]any{"action": "read", "message": "m"})
+
+	lines := strings.Split(result, "\n")
+	if len(lines) < 4 {
+		t.Fatalf("result = %q, want a prefix and a snapshot", result)
+	}
+	want := []string{"A human operated the browser since your last action.", "Note: logged in", "", "URL: https://t.example/"}
+	if got := lines[:4]; !slices.Equal(got, want) {
+		t.Errorf("result begins %q, want %q", got, want)
+	}
+
+	again := rig.handle(t, map[string]any{"action": "read", "message": "m"})
+	if !strings.HasPrefix(again, "URL: ") {
+		t.Errorf("next result = %q, want no prefix once reported", again)
+	}
+}
+
+func TestWebSession_Handle_BlocksWhileHumanHoldsControl(t *testing.T) {
+	rig := newWebSessionRig(t)
+	s := rig.session(t)
+	if err := s.Take(7, false); err != nil {
+		t.Fatalf("Take() error = %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	type outcome struct {
+		result string
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		result, err := rig.tool.Handle(ctx, WebSessionToolName, mustJSON(map[string]any{"action": "read", "message": "m"}))
+		done <- outcome{result, err}
+	}()
+
+	select {
+	case got := <-done:
+		t.Fatalf("Handle returned %q, %v while a human held control", got.result, got.err)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	if err := s.Release(7, ""); err != nil {
+		t.Fatalf("Release() error = %v", err)
+	}
+	select {
+	case got := <-done:
+		if got.err != nil {
+			t.Fatalf("Handle error = %v", got.err)
+		}
+		if !strings.HasPrefix(got.result, "A human operated the browser since your last action.\n\nURL: ") {
+			t.Errorf("result = %q, want the intervention line then the snapshot", got.result)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Handle did not return after the human released control")
+	}
+}
+
+func TestWebSession_Handle_StoresScreenshotAfterStateChange(t *testing.T) {
+	rig := newWebSessionRig(t)
+
+	rig.handle(t, map[string]any{"action": "read", "message": "m"})
+	if rig.scp.calls != 0 {
+		t.Fatalf("PutScreenshot() calls after read = %d, want 0", rig.scp.calls)
+	}
+
+	rig.handle(t, map[string]any{"action": "click", "ref": 2, "message": "m"})
+
+	if rig.scp.calls != 1 {
+		t.Fatalf("PutScreenshot() calls after click = %d, want 1", rig.scp.calls)
+	}
+	if rig.scp.lastURL != "https://t.example/" {
+		t.Errorf("PutScreenshot() url = %q, want https://t.example/", rig.scp.lastURL)
+	}
+	if deref(rig.scp.lastTask) != 3 || deref(rig.scp.lastSub) != 5 {
+		t.Errorf("PutScreenshot() task/subtask = %d/%d, want 3/5", deref(rig.scp.lastTask), deref(rig.scp.lastSub))
+	}
+	saved, err := os.ReadFile(filepath.Join(rig.dataDir, "screenshots", "flow-9", rig.scp.lastName))
+	if err != nil {
+		t.Fatalf("the registered screenshot is not on disk: %v", err)
+	}
+	if string(saved) != "\x89PNG" {
+		t.Errorf("the screenshot on disk = %q, want the page's PNG", saved)
+	}
+}
+
+func TestWebSession_Handle_DiscardsSessionOnDriverFailure(t *testing.T) {
+	rig := newWebSessionRig(t)
+	rig.handle(t, map[string]any{"action": "read", "message": "m"})
+	rig.page.mu.Lock()
+	rig.page.failWith = io.ErrUnexpectedEOF
+	rig.page.mu.Unlock()
+
+	result := rig.handle(t, map[string]any{"action": "click", "ref": 1, "message": "m"})
+
+	if !strings.Contains(result, "browser session was lost") {
+		t.Errorf("result = %q, want it to report the lost session", result)
+	}
+	if got := rig.sessions.Discarded(); !slices.Equal(got, []int64{9}) {
+		t.Errorf("Discard() calls = %v, want [9]", got)
+	}
+}
+
+func TestWebSession_Handle_RejectsUnknownAction(t *testing.T) {
+	rig := newWebSessionRig(t)
+
+	_, err := rig.tool.Handle(t.Context(), WebSessionToolName, json.RawMessage(`{"action":"dance","message":"m"}`))
+
+	if err == nil || !strings.Contains(err.Error(), "unknown web_session action") {
+		t.Errorf("Handle error = %v, want it to name the unknown web_session action", err)
+	}
+}

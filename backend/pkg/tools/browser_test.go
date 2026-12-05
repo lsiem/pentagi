@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -31,33 +30,6 @@ var (
 	browserHTMLPage      = strings.Repeat("<p>x</p>", minHtmlContentSize/8+1)
 	browserScreenshotPNG = strings.Repeat("\x89PNG", minImgContentSize/4+1)
 )
-
-// browserScreenshotRecorder stands in for the screenshot table and, like it, refuses a done context.
-type browserScreenshotRecorder struct {
-	mu       sync.Mutex
-	err      error
-	calls    int
-	lastName string
-	lastURL  string
-	lastTask *int64
-	lastSub  *int64
-}
-
-func (m *browserScreenshotRecorder) PutScreenshot(ctx context.Context, name, url string, taskID, subtaskID *int64) (int64, error) {
-	if err := ctx.Err(); err != nil {
-		return 0, err
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	m.calls++
-	m.lastName = name
-	m.lastURL = url
-	m.lastTask = taskID
-	m.lastSub = subtaskID
-	return 1, m.err
-}
 
 func browserIDString(id *int64) string {
 	if id == nil {

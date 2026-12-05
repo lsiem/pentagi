@@ -53,6 +53,16 @@ type Browser struct {
 	Message string        `json:"message" jsonschema:"required,title=Browser action message" jsonschema_description:"Engagement-log entry — a 1-2 short sentence running commentary describing what content you are fetching, in which format, and why. Written in the engagement language declared by your system prompt."`
 }
 
+type WebSessionAction struct {
+	Action  string `json:"action" jsonschema:"required,enum=open,enum=read,enum=click,enum=type,enum=press,enum=select,enum=scroll,enum=back" jsonschema_description:"'open' navigates to 'url'. 'read' returns the current page. 'click' clicks the element 'ref'. 'type' types 'text' into the element 'ref'. 'press' sends the key 'key'. 'select' chooses the option 'text' in the select element 'ref'. 'scroll' scrolls by 'delta_y' pixels. 'back' goes back in history."`
+	Url     string `json:"url,omitempty" jsonschema_description:"open only: an http or https URL."`
+	Ref     int    `json:"ref,omitempty" jsonschema_description:"click, type and select: the element's number from the latest result."`
+	Text    string `json:"text,omitempty" jsonschema_description:"type: the text to enter; select: the option to choose."`
+	Key     string `json:"key,omitempty" jsonschema_description:"press only: a key name such as Enter, Tab, Escape, ArrowDown or Backspace."`
+	DeltaY  int    `json:"delta_y,omitempty" jsonschema_description:"scroll only: pixels to scroll, positive down and negative up."`
+	Message string `json:"message" jsonschema:"required,title=Web session action message" jsonschema_description:"Engagement-log entry — a 1-2 short sentence running commentary describing what you are doing on the page and why. Written in the engagement language declared by your system prompt."`
+}
+
 type SubtaskInfo struct {
 	Title       string `json:"title" jsonschema:"required,title=Subtask title" jsonschema_description:"Engagement-log plan entry — short title of this subtask capturing its main goal as it appears in the engagement plan. Written in the engagement language declared by your system prompt."`
 	Description string `json:"description" jsonschema:"required,title=Subtask to complete" jsonschema_description:"Engagement-log plan entry — full description of this subtask (instructions, rules, requirements, success criteria) as it appears in the engagement plan. Written in the engagement language declared by your system prompt."`

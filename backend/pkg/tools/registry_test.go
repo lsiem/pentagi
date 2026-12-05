@@ -50,6 +50,7 @@ func TestRegistry_GetToolType_ClassifiesEachTool(t *testing.T) {
 		{name: "duckduckgo searches the network", toolName: DuckDuckGoToolName, want: SearchNetworkToolType},
 		{name: "tavily searches the network", toolName: TavilyToolName, want: SearchNetworkToolType},
 		{name: "the browser searches the network", toolName: BrowserToolName, want: SearchNetworkToolType},
+		{name: "the web session acts on the environment", toolName: "web_session", want: EnvironmentToolType},
 		{name: "perplexity searches the network", toolName: PerplexityToolName, want: SearchNetworkToolType},
 		{name: "sploitus searches the network", toolName: SploitusToolName, want: SearchNetworkToolType},
 		{name: "the search orchestrator searches the network", toolName: WebSearchToolName, want: SearchNetworkToolType},
@@ -184,6 +185,7 @@ func TestRegistry_GetMessageType_PicksTheLogTypeOfATool(t *testing.T) {
 		{"a terminal call logs as terminal", TerminalToolName, database.MsglogTypeTerminal},
 		{"a file call logs as file", FileToolName, database.MsglogTypeFile},
 		{"a browser call logs as browser", BrowserToolName, database.MsglogTypeBrowser},
+		{"a web session call logs as browser", "web_session", database.MsglogTypeBrowser},
 		{"a search engine call logs as search", GoogleToolName, database.MsglogTypeSearch},
 		{"a search orchestrator call logs as search", WebSearchToolName, database.MsglogTypeSearch},
 		{"asking the adviser logs as advice", AdviceToolName, database.MsglogTypeAdvice},
@@ -213,6 +215,7 @@ func TestRegistry_GetMessageResultFormat_PicksTheResultFormatOfATool(t *testing.
 		{"terminal output keeps its terminal format", TerminalToolName, database.MsglogResultFormatTerminal},
 		{"the content of a file is plain", FileToolName, database.MsglogResultFormatPlain},
 		{"a browsed page is plain", BrowserToolName, database.MsglogResultFormatPlain},
+		{"a web session snapshot is plain", "web_session", database.MsglogResultFormatPlain},
 		{"a search result is markdown", GoogleToolName, database.MsglogResultFormatMarkdown},
 		{"the result of an unknown tool is markdown", "unknown_tool", database.MsglogResultFormatMarkdown},
 	}
@@ -250,9 +253,11 @@ func TestRegistry_AllowedToolListsNameKnownToolsOnce(t *testing.T) {
 	validate(t, "allowedSummarizingToolsResult", allowedSummarizingToolsResult)
 	validate(t, "allowedStoringInMemoryTools", allowedStoringInMemoryTools)
 
-	// Pinned because losing either entry fails no call and only degrades the agents quietly.
-	if !slices.Contains(allowedSummarizingToolsResult, BrowserToolName) {
-		t.Errorf("allowedSummarizingToolsResult must contain %q", BrowserToolName)
+	// Pinned because losing any entry fails no call and only degrades the agents quietly.
+	for _, tool := range []string{BrowserToolName, "web_session"} {
+		if !slices.Contains(allowedSummarizingToolsResult, tool) {
+			t.Errorf("allowedSummarizingToolsResult must contain %q", tool)
+		}
 	}
 	if !slices.Contains(allowedStoringInMemoryTools, SearchToolName) {
 		t.Errorf("allowedStoringInMemoryTools must contain %q", SearchToolName)

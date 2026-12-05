@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"pentagi/pkg/browser"
 	"pentagi/pkg/cast"
 	"pentagi/pkg/config"
 	"pentagi/pkg/database"
@@ -91,11 +92,12 @@ type newFlowWorkerCtx struct {
 }
 
 type flowWorkerCtx struct {
-	db     database.Querier
-	cfg    *config.Config
-	docker docker.DockerClient
-	provs  providers.ProviderController
-	subs   subscriptions.SubscriptionsController
+	db       database.Querier
+	cfg      *config.Config
+	docker   docker.DockerClient
+	provs    providers.ProviderController
+	subs     subscriptions.SubscriptionsController
+	browsers *browser.Manager
 
 	flowProviderControllers
 }
@@ -255,6 +257,7 @@ func buildFlowWorker(
 	executor.SetImage(flowProvider.Image())
 	executor.SetEmbedder(flowProvider.Embedder())
 	executor.SetScreenshotProvider(workers.sw)
+	executor.SetBrowserSessions(fwc.browsers)
 	executor.SetAgentLogProvider(workers.alw)
 	executor.SetMsgLogProvider(workers.mlw)
 	executor.SetSearchLogProvider(workers.slw)
@@ -423,6 +426,7 @@ func LoadFlowWorker(ctx context.Context, flow database.Flow, fwc flowWorkerCtx) 
 	executor.SetImage(flowProvider.Image())
 	executor.SetEmbedder(flowProvider.Embedder())
 	executor.SetScreenshotProvider(workers.sw)
+	executor.SetBrowserSessions(fwc.browsers)
 	executor.SetAgentLogProvider(workers.alw)
 	executor.SetMsgLogProvider(workers.mlw)
 	executor.SetSearchLogProvider(workers.slw)

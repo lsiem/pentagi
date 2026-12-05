@@ -359,16 +359,18 @@ func (b *browser) resolveUrl(targetURL string) (*url.URL, error) {
 	return parsed, nil
 }
 
-func (b *browser) saveScreenshotData(screenshot []byte) (string, error) {
-	flowDirName := fmt.Sprintf("flow-%d", b.flowID)
-	screenshotDir := filepath.Join(b.dataDir, "screenshots", flowDirName)
+// saveScreenshot writes a PNG under the flow's screenshot directory and returns the name the
+// screenshot table records. The name carries nanoseconds: a web session takes several a second.
+func saveScreenshot(dataDir string, flowID int64, screenshot []byte) (string, error) {
+	flowDirName := fmt.Sprintf("flow-%d", flowID)
+	screenshotDir := filepath.Join(dataDir, "screenshots", flowDirName)
 
 	err := os.MkdirAll(screenshotDir, os.ModePerm)
 	if err != nil {
 		return "", fmt.Errorf("failed to prepare screenshot directory: %w", err)
 	}
 
-	screenshotName := fmt.Sprintf("screenshot-%d.png", time.Now().Unix())
+	screenshotName := fmt.Sprintf("screenshot-%d.png", time.Now().UnixNano())
 	path := filepath.Join(screenshotDir, screenshotName)
 
 	err = os.WriteFile(path, screenshot, 0644)
@@ -505,7 +507,7 @@ func (b *browser) getScreenshot(ctx context.Context, targetURL string) (string, 
 		return "", fmt.Errorf("image size is less than minimum: %d bytes", minImgContentSize)
 	}
 
-	return b.saveScreenshotData(content)
+	return saveScreenshot(b.dataDir, b.flowID, content)
 }
 
 func (b *browser) callScraper(ctx context.Context, rawURL string) ([]byte, error) {

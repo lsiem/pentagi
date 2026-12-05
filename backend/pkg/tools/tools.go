@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	webbrowser "pentagi/pkg/browser"
 	"pentagi/pkg/config"
 	"pentagi/pkg/database"
 	"pentagi/pkg/database/knowledge/limits"
@@ -76,6 +77,13 @@ type FunctionInfo struct {
 type Tool interface {
 	Handle(ctx context.Context, name string, args json.RawMessage) (string, error)
 	IsAvailable() bool
+}
+
+// BrowserSessions is the flow's interactive browser; a disabled one offers no web_session tool.
+type BrowserSessions interface {
+	Enabled() bool
+	Acquire(ctx context.Context, flowID int64) (*webbrowser.Session, error)
+	Discard(flowID int64)
 }
 
 type ScreenshotProvider interface {
@@ -167,6 +175,7 @@ type flowToolsExecutor struct {
 	userID int64
 	flowID int64
 	scp    ScreenshotProvider
+	bs     BrowserSessions
 	alp    AgentLogProvider
 	mlp    MsgLogProvider
 	slp    SearchLogProvider
@@ -328,6 +337,7 @@ type FlowToolsExecutor interface {
 	SetEmbedder(embedder embeddings.Embedder)
 	SetFunctions(functions *Functions)
 	SetScreenshotProvider(sp ScreenshotProvider)
+	SetBrowserSessions(bs BrowserSessions)
 	SetAgentLogProvider(alp AgentLogProvider)
 	SetMsgLogProvider(mlp MsgLogProvider)
 	SetSearchLogProvider(slp SearchLogProvider)
@@ -444,6 +454,10 @@ func (fte *flowToolsExecutor) SetFunctions(functions *Functions) {
 
 func (fte *flowToolsExecutor) SetScreenshotProvider(scp ScreenshotProvider) {
 	fte.scp = scp
+}
+
+func (fte *flowToolsExecutor) SetBrowserSessions(bs BrowserSessions) {
+	fte.bs = bs
 }
 
 func (fte *flowToolsExecutor) SetAgentLogProvider(alp AgentLogProvider) {
@@ -869,6 +883,12 @@ func (fte *flowToolsExecutor) GetAssistantExecutor(cfg AssistantExecutorConfig) 
 		handlers[BrowserToolName] = browser.Handle
 	}
 
+	webSession := NewWebSessionTool(fte.flowID, nil, nil, fte.cfg.DataDir, fte.bs, fte.scp)
+	if webSession.IsAvailable() {
+		definitions = append(definitions, registryDefinitions[WebSessionToolName])
+		handlers[WebSessionToolName] = webSession.Handle
+	}
+
 	if cfg.UseAgents {
 		definitions = append(definitions,
 			registryDefinitions[AdviceToolName],
@@ -1148,6 +1168,12 @@ func (fte *flowToolsExecutor) GetInstallerExecutor(cfg InstallerExecutorConfig) 
 		ce.handlers[BrowserToolName] = browser.Handle
 	}
 
+	webSession := NewWebSessionTool(fte.flowID, cfg.TaskID, cfg.SubtaskID, fte.cfg.DataDir, fte.bs, fte.scp)
+	if webSession.IsAvailable() {
+		ce.definitions = append(ce.definitions, registryDefinitions[WebSessionToolName])
+		ce.handlers[WebSessionToolName] = webSession.Handle
+	}
+
 	guide := NewGuideTool(
 		fte.userID,
 		fte.flowID,
@@ -1256,6 +1282,12 @@ func (fte *flowToolsExecutor) GetCoderExecutor(cfg CoderExecutorConfig) (Context
 	if browser.IsAvailable() {
 		ce.definitions = append(ce.definitions, registryDefinitions[BrowserToolName])
 		ce.handlers[BrowserToolName] = browser.Handle
+	}
+
+	webSession := NewWebSessionTool(fte.flowID, cfg.TaskID, cfg.SubtaskID, fte.cfg.DataDir, fte.bs, fte.scp)
+	if webSession.IsAvailable() {
+		ce.definitions = append(ce.definitions, registryDefinitions[WebSessionToolName])
+		ce.handlers[WebSessionToolName] = webSession.Handle
 	}
 
 	code := NewCodeTool(
@@ -1386,6 +1418,12 @@ func (fte *flowToolsExecutor) GetPentesterExecutor(cfg PentesterExecutorConfig) 
 		ce.handlers[BrowserToolName] = browser.Handle
 	}
 
+	webSession := NewWebSessionTool(fte.flowID, cfg.TaskID, cfg.SubtaskID, fte.cfg.DataDir, fte.bs, fte.scp)
+	if webSession.IsAvailable() {
+		ce.definitions = append(ce.definitions, registryDefinitions[WebSessionToolName])
+		ce.handlers[WebSessionToolName] = webSession.Handle
+	}
+
 	guide := NewGuideTool(
 		fte.userID,
 		fte.flowID,
@@ -1473,6 +1511,12 @@ func (fte *flowToolsExecutor) GetSearcherExecutor(cfg SearcherExecutorConfig) (C
 	if browser.IsAvailable() {
 		ce.definitions = append(ce.definitions, registryDefinitions[BrowserToolName])
 		ce.handlers[BrowserToolName] = browser.Handle
+	}
+
+	webSession := NewWebSessionTool(fte.flowID, cfg.TaskID, cfg.SubtaskID, fte.cfg.DataDir, fte.bs, fte.scp)
+	if webSession.IsAvailable() {
+		ce.definitions = append(ce.definitions, registryDefinitions[WebSessionToolName])
+		ce.handlers[WebSessionToolName] = webSession.Handle
 	}
 
 	webSearch := buildWebSearch(fte, cfg.TaskID, cfg.SubtaskID, cfg.Summarizer)
@@ -1571,6 +1615,12 @@ func (fte *flowToolsExecutor) GetGeneratorExecutor(cfg GeneratorExecutorConfig) 
 		ce.handlers[BrowserToolName] = browser.Handle
 	}
 
+	webSession := NewWebSessionTool(fte.flowID, &cfg.TaskID, nil, fte.cfg.DataDir, fte.bs, fte.scp)
+	if webSession.IsAvailable() {
+		ce.definitions = append(ce.definitions, registryDefinitions[WebSessionToolName])
+		ce.handlers[WebSessionToolName] = webSession.Handle
+	}
+
 	return ce, nil
 }
 
@@ -1639,6 +1689,12 @@ func (fte *flowToolsExecutor) GetRefinerExecutor(cfg RefinerExecutorConfig) (Con
 	if browser.IsAvailable() {
 		ce.definitions = append(ce.definitions, registryDefinitions[BrowserToolName])
 		ce.handlers[BrowserToolName] = browser.Handle
+	}
+
+	webSession := NewWebSessionTool(fte.flowID, &cfg.TaskID, nil, fte.cfg.DataDir, fte.bs, fte.scp)
+	if webSession.IsAvailable() {
+		ce.definitions = append(ce.definitions, registryDefinitions[WebSessionToolName])
+		ce.handlers[WebSessionToolName] = webSession.Handle
 	}
 
 	return ce, nil
@@ -1803,6 +1859,12 @@ func (fte *flowToolsExecutor) GetEnricherExecutor(cfg EnricherExecutorConfig) (C
 	if browser.IsAvailable() {
 		ce.definitions = append(ce.definitions, registryDefinitions[BrowserToolName])
 		ce.handlers[BrowserToolName] = browser.Handle
+	}
+
+	webSession := NewWebSessionTool(fte.flowID, cfg.TaskID, cfg.SubtaskID, fte.cfg.DataDir, fte.bs, fte.scp)
+	if webSession.IsAvailable() {
+		ce.definitions = append(ce.definitions, registryDefinitions[WebSessionToolName])
+		ce.handlers[WebSessionToolName] = webSession.Handle
 	}
 
 	return ce, nil
