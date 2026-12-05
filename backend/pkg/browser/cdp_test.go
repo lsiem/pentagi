@@ -108,6 +108,9 @@ func newCDPTestDriver(t *testing.T) Driver {
 	t.Helper()
 	wsURL := os.Getenv("BROWSER_TEST_URL")
 	if wsURL == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatal("BROWSER_TEST_URL must be set in CI, or the real-Chromium tests never run")
+		}
 		t.Skip("BROWSER_TEST_URL not set")
 	}
 	driver, err := NewCDPDriver(wsURL)

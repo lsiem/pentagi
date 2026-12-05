@@ -492,6 +492,9 @@ func webSessionRef(t *testing.T, snapshot, role, name string) int {
 func TestWebSession_Handle_SignsInThroughARealBrowser(t *testing.T) {
 	wsURL := os.Getenv("BROWSER_TEST_URL")
 	if wsURL == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatal("BROWSER_TEST_URL must be set in CI, or the real-Chromium tests never run")
+		}
 		t.Skip("BROWSER_TEST_URL not set")
 	}
 

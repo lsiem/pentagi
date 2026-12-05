@@ -135,6 +135,17 @@ jobs:
           working-directory: backend
           args: --timeout=5m
 
+      - name: Backend - Start a browser for the real-Chromium tests
+        run: |
+          google-chrome --headless=new --no-sandbox --remote-debugging-port=9222 \
+            --user-data-dir="$(mktemp -d)" about:blank >/tmp/chrome.log 2>&1 &
+          for _ in $(seq 1 30); do
+            curl -sf http://127.0.0.1:9222/json/version >/dev/null && break
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:9222/json/version || { cat /tmp/chrome.log; exit 1; }
+          echo "BROWSER_TEST_URL=ws://127.0.0.1:9222" >> "$GITHUB_ENV"
+
       - name: Backend - Test
         working-directory: backend
         run: go test ./... -race -v
