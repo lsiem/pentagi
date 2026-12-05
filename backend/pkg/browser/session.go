@@ -18,8 +18,6 @@ var (
 	ErrSessionClosed = errors.New("browser session closed")
 )
 
-type Element struct{}
-
 type State struct {
 	Active       bool
 	URL, Title   string
