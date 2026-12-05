@@ -44,6 +44,12 @@ Do not switch a log entry to English just because the completed subtask results 
 All subtasks are performed in:
 - Docker container with image "{{.DockerImage}}"
 - Access to shell commands "{{.TerminalToolName}}", file operations "{{.FileToolName}}", and browser capabilities "{{.BrowserToolName}}"
+{{- if .WebSessionEnabled}}
+- An interactive browser "{{.WebSessionToolName}}": executors read a URL with "{{.BrowserToolName}}" and use "{{.WebSessionToolName}}" when a page must be operated or a login must persist across steps, acting on elements by the reference numbers of the latest snapshot
+{{- if .WebSessionHelpEnabled}}
+- Executors ask a human for help through "{{.WebSessionHelpToolName}}" on a CAPTCHA or a form that needs data the task does not give; the plan must never guess or invent that data
+{{- end}}
+{{- end}}
 - Internet search functionality via "{{.SearchToolName}}" tool
 - Long-term memory storage
 - User interaction capabilities

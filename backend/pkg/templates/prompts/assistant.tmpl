@@ -159,6 +159,12 @@ External search engines and the vector store are indexed in English and shared a
 - Terminal operations: `{{.TerminalToolName}}` for executing commands and system operations inside the Docker container
 - File operations: `{{.FileToolName}}` for reading and modifying files inside the container
 - Web browsing: `{{.BrowserToolName}}` for accessing specific websites and retrieving content
+{{- if .WebSessionEnabled}}
+- Interactive browser: use `{{.BrowserToolName}}` to read a URL; use `{{.WebSessionToolName}}` when a page must be operated (clicking, typing, forms) or a login must persist across steps. Act on elements by the reference numbers of the latest snapshot, and take a fresh snapshot after every action because the numbers change
+{{- if .WebSessionHelpEnabled}}
+- Human help in the browser: on a CAPTCHA, or a form that needs data the user has not given you, call `{{.WebSessionHelpToolName}}` with the reason and wait; never guess or invent the data
+{{- end}}
+{{- end}}
 {{- if .UseAgents}}
 - Web research and memory: delegated to specialists (see TEAM COLLABORATION & DELEGATION above) — you do NOT invoke search engines or vector-store searches directly in this mode
 {{- else}}

@@ -9,6 +9,7 @@ import (
 	"pentagi/pkg/providers/provider"
 	"pentagi/pkg/providers/tester/mock"
 	"pentagi/pkg/templates"
+	"pentagi/pkg/tools"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -102,6 +103,35 @@ func TestProvider_SetProvider_SwitchesOnlyWhenTheNameOrConfigurationChanges(t *t
 			assert.Equal(t, tt.wantTemplate, template, "the reported template")
 			assert.Same(t, installed, fp.Provider, "the installed provider")
 			assert.Equal(t, stored, fp.ToolCallIDTemplate(), "the stored template")
+		})
+	}
+}
+
+type webSessionOfferExecutor struct {
+	tools.FlowToolsExecutor
+	session, help bool
+}
+
+func (e webSessionOfferExecutor) WebSessionOffer() (session, help bool) { return e.session, e.help }
+
+func TestProvider_WebSessionOffered_FollowsTheExecutor(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		executor tools.FlowToolsExecutor
+		session  bool
+		help     bool
+	}{
+		{"session and help", webSessionOfferExecutor{session: true, help: true}, true, true},
+		{"session only", webSessionOfferExecutor{session: true}, true, false},
+		{"neither", webSessionOfferExecutor{}, false, false},
+		{"no executor", nil, false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fp := newFlowProvider()
+			fp.executor = tt.executor
+
+			assert.Equal(t, tt.session, fp.webSessionOffered())
+			assert.Equal(t, tt.help, fp.webSessionHelpOffered())
 		})
 	}
 }

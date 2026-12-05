@@ -165,3 +165,43 @@ func TestTemplates_GetDefaultPrompts_PromptsCarryTheirKeyPhrases(t *testing.T) {
 		})
 	}
 }
+
+func TestTemplates_RenderPrompt_WebSessionGuidanceFollowsTheOfferedTools(t *testing.T) {
+	defaultPrompts, err := templates.GetDefaultPrompts()
+	require.NoError(t, err)
+
+	prompts := map[templates.PromptType]string{
+		templates.PromptTypeAssistant: defaultPrompts.AgentsPrompts.Assistant.System.Template,
+		templates.PromptTypeEnricher:  defaultPrompts.AgentsPrompts.Enricher.System.Template,
+		templates.PromptTypeGenerator: defaultPrompts.AgentsPrompts.Generator.System.Template,
+		templates.PromptTypeRefiner:   defaultPrompts.AgentsPrompts.Refiner.System.Template,
+		templates.PromptTypeSearcher:  defaultPrompts.AgentsPrompts.Searcher.System.Template,
+	}
+
+	for promptType, template := range prompts {
+		render := func(session, help bool) string {
+			data := validator.CreateDummyTemplateData()
+			data["WebSessionEnabled"] = session
+			data["WebSessionHelpEnabled"] = help
+			rendered, err := templates.RenderPrompt(string(promptType), template, data)
+			require.NoError(t, err)
+			return rendered
+		}
+
+		t.Run(templatesCaseName(promptType)+" names no web session tool when none is offered", func(t *testing.T) {
+			rendered := render(false, false)
+			assert.NotContains(t, rendered, "web_session")
+		})
+		t.Run(templatesCaseName(promptType)+" teaches the web session without the help request", func(t *testing.T) {
+			rendered := render(true, false)
+			assert.Contains(t, rendered, "web_session")
+			assert.NotContains(t, rendered, "web_session_help")
+		})
+		t.Run(templatesCaseName(promptType)+" teaches the help request with its guard against invented data", func(t *testing.T) {
+			rendered := render(true, true)
+			assert.Contains(t, rendered, "web_session_help")
+			assert.Contains(t, rendered, "CAPTCHA")
+			assert.Contains(t, rendered, "never guess")
+		})
+	}
+}

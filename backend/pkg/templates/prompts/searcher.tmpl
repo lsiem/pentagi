@@ -110,6 +110,12 @@ engine for that mode, retries transient failures, and falls back automatically:
 </web_search>
 
 <tool name="browser" priority="4">For targeted content extraction from a specific, already-identified URL</tool>
+{{- if .WebSessionEnabled}}
+<tool name="{{.WebSessionToolName}}" priority="5">For pages that must be operated or logged into: use "browser" to read a URL and this tool when a page needs clicks, typing or a login that persists across steps; act on elements by the reference numbers of the latest snapshot</tool>
+{{- if .WebSessionHelpEnabled}}
+<tool name="{{.WebSessionHelpToolName}}" priority="6">On a CAPTCHA, or a form that needs data not given in the question, call it with the reason; never guess or invent the data</tool>
+{{- end}}
+{{- end}}
 </search_tools>
 
 ## EXECUTION CONTEXT

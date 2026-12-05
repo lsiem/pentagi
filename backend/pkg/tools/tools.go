@@ -347,6 +347,7 @@ type FlowToolsExecutor interface {
 	SetScreenshotProvider(sp ScreenshotProvider)
 	SetBrowserSessions(bs BrowserSessions)
 	SetHelpGate(g HelpGate)
+	WebSessionOffer() (session, help bool)
 	SetAgentLogProvider(alp AgentLogProvider)
 	SetMsgLogProvider(mlp MsgLogProvider)
 	SetSearchLogProvider(slp SearchLogProvider)
@@ -789,6 +790,13 @@ func (fte *flowToolsExecutor) Release(ctx context.Context) error {
 	return nil
 }
 
+// WebSessionOffer reports which of web_session and web_session_help the executors offer, so prompts
+// can name exactly those tools.
+func (fte *flowToolsExecutor) WebSessionOffer() (session, help bool) {
+	session = fte.bs != nil && fte.bs.Enabled()
+	return session, session && fte.cfg.AskUser && fte.hg != nil
+}
+
 // offerWebSession adds web_session when the browser service is configured, and web_session_help
 // when a human may also be asked and someone can mark the asking agent waiting.
 func (fte *flowToolsExecutor) offerWebSession(
@@ -796,13 +804,14 @@ func (fte *flowToolsExecutor) offerWebSession(
 	handlers map[string]ExecutorHandler,
 	taskID, subtaskID *int64,
 ) []llms.FunctionDefinition {
-	webSession := NewWebSessionTool(fte.flowID, taskID, subtaskID, fte.cfg.DataDir, fte.bs, fte.scp, fte.hg)
-	if !webSession.IsAvailable() {
+	offerSession, offerHelp := fte.WebSessionOffer()
+	if !offerSession {
 		return definitions
 	}
+	webSession := NewWebSessionTool(fte.flowID, taskID, subtaskID, fte.cfg.DataDir, fte.bs, fte.scp, fte.hg)
 	definitions = append(definitions, registryDefinitions[WebSessionToolName])
 	handlers[WebSessionToolName] = webSession.Handle
-	if fte.cfg.AskUser && fte.hg != nil {
+	if offerHelp {
 		definitions = append(definitions, registryDefinitions[WebSessionHelpToolName])
 		handlers[WebSessionHelpToolName] = webSession.Handle
 	}

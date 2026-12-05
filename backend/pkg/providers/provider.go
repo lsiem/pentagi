@@ -171,6 +171,22 @@ type flowProvider struct {
 	provider.Provider
 }
 
+func (fp *flowProvider) webSessionOffered() bool {
+	if fp.executor == nil {
+		return false
+	}
+	session, _ := fp.executor.WebSessionOffer()
+	return session
+}
+
+func (fp *flowProvider) webSessionHelpOffered() bool {
+	if fp.executor == nil {
+		return false
+	}
+	_, help := fp.executor.WebSessionOffer()
+	return help
+}
+
 func (fp *flowProvider) SetAgentLogProvider(agentLog tools.AgentLogProvider) {
 	fp.mx.Lock()
 	defer fp.mx.Unlock()
@@ -374,6 +390,10 @@ func (fp *flowProvider) GenerateSubtasks(ctx context.Context, taskID int64) ([]t
 			"TerminalToolName":        tools.TerminalToolName,
 			"FileToolName":            tools.FileToolName,
 			"BrowserToolName":         tools.BrowserToolName,
+			"WebSessionToolName":      tools.WebSessionToolName,
+			"WebSessionHelpToolName":  tools.WebSessionHelpToolName,
+			"WebSessionEnabled":       fp.webSessionOffered(),
+			"WebSessionHelpEnabled":   fp.webSessionHelpOffered(),
 			"SummarizationToolName":   cast.SummarizationToolName,
 			"SummarizedContentPrefix": strings.ReplaceAll(csum.SummarizedContentPrefix, "\n", "\\n"),
 			"DockerImage":             fp.image,
@@ -466,6 +486,10 @@ func (fp *flowProvider) RefineSubtasks(ctx context.Context, taskID int64) ([]too
 			"TerminalToolName":        tools.TerminalToolName,
 			"FileToolName":            tools.FileToolName,
 			"BrowserToolName":         tools.BrowserToolName,
+			"WebSessionToolName":      tools.WebSessionToolName,
+			"WebSessionHelpToolName":  tools.WebSessionHelpToolName,
+			"WebSessionEnabled":       fp.webSessionOffered(),
+			"WebSessionHelpEnabled":   fp.webSessionHelpOffered(),
 			"SummarizationToolName":   cast.SummarizationToolName,
 			"SummarizedContentPrefix": strings.ReplaceAll(csum.SummarizedContentPrefix, "\n", "\\n"),
 			"DockerImage":             fp.image,

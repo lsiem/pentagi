@@ -113,6 +113,10 @@ func (fp *flowProvider) GetAskAdviceHandler(ctx context.Context, taskID, subtask
 				"FileToolName":            tools.FileToolName,
 				"TerminalToolName":        tools.TerminalToolName,
 				"BrowserToolName":         tools.BrowserToolName,
+				"WebSessionToolName":      tools.WebSessionToolName,
+				"WebSessionHelpToolName":  tools.WebSessionHelpToolName,
+				"WebSessionEnabled":       fp.webSessionOffered(),
+				"WebSessionHelpEnabled":   fp.webSessionHelpOffered(),
 				"UserFiles":               fp.userFilesListing(),
 			},
 		}
@@ -717,6 +721,10 @@ func (fp *flowProvider) GetSubtaskSearcherHandler(ctx context.Context, taskID, s
 			"system": {
 				"SearchResultToolName":    tools.SearchResultToolName,
 				"SearchAnswerToolName":    tools.SearchAnswerToolName,
+				"WebSessionToolName":      tools.WebSessionToolName,
+				"WebSessionHelpToolName":  tools.WebSessionHelpToolName,
+				"WebSessionEnabled":       fp.webSessionOffered(),
+				"WebSessionHelpEnabled":   fp.webSessionHelpOffered(),
 				"StoreAnswerToolName":     tools.StoreAnswerToolName,
 				"SummarizationToolName":   cast.SummarizationToolName,
 				"SummarizedContentPrefix": strings.ReplaceAll(csum.SummarizedContentPrefix, "\n", "\\n"),
@@ -808,6 +816,10 @@ func (fp *flowProvider) GetTaskSearcherHandler(ctx context.Context, taskID int64
 			"system": {
 				"SearchResultToolName":    tools.SearchResultToolName,
 				"SearchAnswerToolName":    tools.SearchAnswerToolName,
+				"WebSessionToolName":      tools.WebSessionToolName,
+				"WebSessionHelpToolName":  tools.WebSessionHelpToolName,
+				"WebSessionEnabled":       fp.webSessionOffered(),
+				"WebSessionHelpEnabled":   fp.webSessionHelpOffered(),
 				"StoreAnswerToolName":     tools.StoreAnswerToolName,
 				"SummarizationToolName":   cast.SummarizationToolName,
 				"SummarizedContentPrefix": strings.ReplaceAll(csum.SummarizedContentPrefix, "\n", "\\n"),

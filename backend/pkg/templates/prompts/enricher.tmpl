@@ -191,6 +191,20 @@ Follow this prioritized approach to gather SUPPLEMENTARY information:
 <purpose>Retrieve content from specific known URLs</purpose>
 <usage>Use for targeted verification when specific URL needs checking</usage>
 </tool>
+{{- if .WebSessionEnabled}}
+
+<tool name="{{.WebSessionToolName}}">
+<purpose>Operate a live browser page when reading a URL is not enough</purpose>
+<usage>Use `{{.BrowserToolName}}` to read a URL; use this tool only when a page must be operated or a login must persist across steps, acting on elements by the reference numbers of the latest snapshot</usage>
+</tool>
+{{- if .WebSessionHelpEnabled}}
+
+<tool name="{{.WebSessionHelpToolName}}">
+<purpose>Ask a human to take over the browser</purpose>
+<usage>On a CAPTCHA, or a form that needs data not given in the request, call it with the reason; never guess or invent the data</usage>
+</tool>
+{{- end}}
+{{- end}}
 </available_tools>
 
 ## OUTPUT FORMAT

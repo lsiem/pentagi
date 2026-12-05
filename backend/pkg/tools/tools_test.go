@@ -1281,3 +1281,31 @@ func anonymizes(expression ast.Expr) bool {
 
 	return found
 }
+
+func TestTools_WebSessionOffer_MatchesWhatTheExecutorsOffer(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		sessions     BrowserSessions
+		askUser      bool
+		gate         HelpGate
+		wantSession  bool
+		wantHelpTool bool
+	}{
+		{"browser, ask user and a gate", newRecordingBrowserSessions(&fakeBrowserPage{}), true, &recordingHelpGate{}, true, true},
+		{"browser without ask user", newRecordingBrowserSessions(&fakeBrowserPage{}), false, &recordingHelpGate{}, true, false},
+		{"browser without a gate", newRecordingBrowserSessions(&fakeBrowserPage{}), true, nil, true, false},
+		{"disabled browser service", webbrowser.NewManager(nil, 10), true, &recordingHelpGate{}, false, false},
+		{"no browser sessions", nil, true, &recordingHelpGate{}, false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fte := toolsAgentFlow(t, false)
+			fte.cfg.AskUser = tt.askUser
+			fte.SetBrowserSessions(tt.sessions)
+			fte.SetHelpGate(tt.gate)
+
+			session, help := fte.WebSessionOffer()
+			assert.Equal(t, tt.wantSession, session, "web_session offered")
+			assert.Equal(t, tt.wantHelpTool, help, "web_session_help offered")
+		})
+	}
+}
