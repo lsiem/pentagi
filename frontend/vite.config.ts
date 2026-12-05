@@ -46,6 +46,12 @@ export default defineConfig(({ mode }) => {
                 target: `${useHttps ? 'wss' : 'ws'}://${viteEnv.VITE_API_URL}`,
                 wss: `${useHttps}`,
             },
+            '^/api/v1/flows/[^/]+/browser/ws$': {
+                changeOrigin: true,
+                secure: false,
+                target: `${useHttps ? 'wss' : 'ws'}://${viteEnv.VITE_API_URL}`,
+                ws: true,
+            },
         },
         ...(useHttps && {
             https: {

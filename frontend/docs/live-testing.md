@@ -52,6 +52,8 @@ subscription socket's `wss://`, and for TLS on the dev server itself — which i
 why the UI is then at `https://localhost:8000`. Against a stack brought up with
 `SERVER_USE_SSL=false` it must be `false` too.
 
+The proxy also carries the Browser tab's socket (`/api/v1/flows/<id>/browser/ws`), but that socket accepts only its own origin and the ones listed in `CORS_ORIGINS` — a `*` there does not count for it — and the dev server's origin is neither. Add it to the backend's list, for example `CORS_ORIGINS=https://localhost:8443,https://localhost:8000`, or the tab keeps saying it could not connect.
+
 ## Bringing up the stack
 
 ```bash
