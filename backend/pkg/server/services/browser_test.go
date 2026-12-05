@@ -41,6 +41,10 @@ func newBrowserFixture(t *testing.T, mgr *browser.Manager, driver *fakeBrowserDr
 	t.Helper()
 	db := setupFlowFileServiceTestDB(t)
 	seedFlow(t, db, browserTestFlowID, 1)
+	// Every connection to sqlite's :memory: opens an empty database of its own.
+	db.DB().SetMaxOpenConns(1)
+	require.NoError(t, db.Exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, mail TEXT NOT NULL, name TEXT NOT NULL DEFAULT '')`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO users (id, mail, name) VALUES (1, 'alice@example.com', 'Alice'), (2, 'bob@example.com', '')`).Error)
 
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
@@ -100,6 +104,7 @@ type browserMessage struct {
 	Title        string `json:"title"`
 	HumanControl bool   `json:"humanControl"`
 	ControllerID *int64 `json:"controllerId"`
+	Controller   string `json:"controller"`
 	You          bool   `json:"you"`
 	HelpReason   string `json:"helpReason"`
 	Message      string `json:"message"`
@@ -317,6 +322,31 @@ func TestBrowser_ServeFlowBrowser_AdminTakesFromAnotherUser(t *testing.T) {
 	takeControl(t, admin)
 
 	require.Equal(t, int64(2), s.State().ControllerID)
+}
+
+func TestBrowser_ServeFlowBrowser_NamesTheController(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		controller uint64
+		privs      []string
+		want       string
+	}{
+		{"by name", 1, browserEditPrivs, "Alice"},
+		{"by mail when the name is empty", 2, browserAdminPrivs, "bob@example.com"},
+		{"by number when the user is gone", 7, browserAdminPrivs, "user 7"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newEnabledBrowserFixture(t)
+			f.acquire(t)
+			viewer := f.connect(t, 3, browserAdminPrivs)
+			readBrowserState(t, viewer, func(m browserMessage) bool { return m.Active })
+
+			takeControl(t, f.connect(t, tt.controller, tt.privs))
+
+			got := readBrowserState(t, viewer, func(m browserMessage) bool { return m.HumanControl })
+			require.Equal(t, tt.want, got.Controller)
+		})
+	}
 }
 
 func TestBrowser_ServeFlowBrowser_ForwardsInputOnlyFromController(t *testing.T) {

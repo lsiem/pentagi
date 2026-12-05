@@ -95,6 +95,7 @@ type browserStateMessage struct {
 	Title        string `json:"title"`
 	HumanControl bool   `json:"humanControl"`
 	ControllerID *int64 `json:"controllerId"`
+	Controller   string `json:"controller,omitempty"`
 	You          bool   `json:"you"`
 	HelpReason   string `json:"helpReason"`
 }
@@ -159,10 +160,25 @@ func (s *BrowserService) ServeFlowBrowser(c *gin.Context) {
 		admin:    admin,
 		canTake:  admin || slices.Contains(privs, "flows.edit"),
 		errs:     make(chan string, browserErrorBacklog),
+		nameOf:   s.userName,
 	}
 	v.run(c.Request.Context())
 
 	s.closeConn(key)
+}
+
+// userName is what a viewer is shown for the user in control: the name, else the mail, else the number.
+func (s *BrowserService) userName(userID int64) string {
+	var name, mail string
+	err := s.db.Table("users").Select("name, mail").Where("id = ?", userID).Row().Scan(&name, &mail)
+	switch {
+	case err == nil && name != "":
+		return name
+	case err == nil && mail != "":
+		return mail
+	default:
+		return "user " + strconv.FormatInt(userID, 10)
+	}
 }
 
 func (s *BrowserService) openConn(key browserConnKey) {
@@ -199,6 +215,10 @@ type browserViewer struct {
 	canTake  bool
 	session  atomic.Pointer[browser.Session]
 	errs     chan string
+	nameOf   func(userID int64) string
+	// named and name cache the last controller looked up; only the writer goroutine touches them.
+	named int64
+	name  string
 }
 
 func (v *browserViewer) run(ctx context.Context) {
@@ -421,6 +441,10 @@ func (v *browserViewer) sendState(st browser.State) bool {
 	}
 	if st.HumanControl {
 		msg.ControllerID = &st.ControllerID
+		if v.named != st.ControllerID {
+			v.named, v.name = st.ControllerID, v.nameOf(st.ControllerID)
+		}
+		msg.Controller = v.name
 	}
 	return v.sendJSON(msg)
 }
