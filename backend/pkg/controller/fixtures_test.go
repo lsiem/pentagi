@@ -843,7 +843,7 @@ type helpAnswer struct {
 }
 
 // requestHelp blocks an agent on the flow's session the way web_session_help does and returns once the request is pending.
-func requestHelp(t *testing.T, browsers *browser.Manager, flowID int64) <-chan helpAnswer {
+func requestHelp(t *testing.T, browsers *browser.Manager, flowID int64, owner string) <-chan helpAnswer {
 	t.Helper()
 
 	session, err := browsers.Acquire(t.Context(), flowID)
@@ -852,7 +852,7 @@ func requestHelp(t *testing.T, browsers *browser.Manager, flowID int64) <-chan h
 	}
 	answered := make(chan helpAnswer, 1)
 	go func() {
-		note, err := session.RequestHelp(t.Context(), "solve the captcha")
+		note, err := session.RequestHelp(t.Context(), owner, "solve the captcha")
 		answered <- helpAnswer{note, err}
 	}()
 	deadline := time.After(5 * time.Second)

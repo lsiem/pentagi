@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,6 +34,14 @@ import (
 )
 
 const stopTaskTimeout = 60 * time.Second
+
+// flowHelpOwner and assistantHelpOwner key a web_session_help request to the input channel that
+// may answer it: a message to the assistant must not be taken as the answer to the flow, or back.
+const flowHelpOwner = "flow"
+
+func assistantHelpOwner(assistantID int64) string {
+	return "assistant:" + strconv.FormatInt(assistantID, 10)
+}
 
 type FlowWorker interface {
 	GetFlowID() int64
@@ -617,6 +626,10 @@ func (fw *flowWorker) EnterWaiting(ctx context.Context) (func(), error) {
 	}, nil
 }
 
+func (fw *flowWorker) HelpOwner() string {
+	return flowHelpOwner
+}
+
 // InvalidateTaskSubtasks drops stale workers after direct DB deletion,
 // preventing delayed ErrNoRows failures.
 func (fw *flowWorker) InvalidateTaskSubtasks(ctx context.Context, taskID int64, subtaskIDs []int64) {
@@ -717,7 +730,11 @@ func (fw *flowWorker) PutInput(
 		return fmt.Errorf("flow %d stopped: %w", fw.flowCtx.FlowID, err)
 	}
 
-	if fw.browsers.ResolveHelp(fw.flowCtx.FlowID, input) {
+	if err := fw.switchProvider(ctx, prv); err != nil {
+		return fmt.Errorf("failed to switch provider: %w", err)
+	}
+
+	if fw.browsers.ResolveHelp(fw.flowCtx.FlowID, flowHelpOwner, input) {
 		if err := fw.PutResources(ctx, resources); err != nil {
 			fw.logger.WithError(err).Warn("failed to copy resources sent with a help answer")
 		}
@@ -725,10 +742,6 @@ func (fw *flowWorker) PutInput(
 			fw.logger.WithError(err).Warn("failed to log the input that answered a help request")
 		}
 		return nil
-	}
-
-	if err := fw.switchProvider(ctx, prv); err != nil {
-		return fmt.Errorf("failed to switch provider: %w", err)
 	}
 
 	if err := fw.PutResources(ctx, resources); err != nil {

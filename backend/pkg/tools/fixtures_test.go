@@ -1111,6 +1111,8 @@ func (g *recordingHelpGate) EnterWaiting(ctx context.Context) (func(), error) {
 	}, nil
 }
 
+func (g *recordingHelpGate) HelpOwner() string { return "flow" }
+
 func (g *recordingHelpGate) counts() (entered, left int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

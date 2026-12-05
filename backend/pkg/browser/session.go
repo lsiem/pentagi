@@ -68,6 +68,7 @@ type Intervention struct {
 }
 
 type helpRequest struct {
+	owner  string
 	reason string
 	note   chan string
 }
@@ -275,9 +276,10 @@ func (s *Session) human(ctx context.Context, userID int64, fn func(Page) error, 
 	return err
 }
 
-// RequestHelp blocks until a human resolves the request, by Release or ResolveHelp, and returns
-// their note. Control changes, including the controller's grace expiring, leave it pending.
-func (s *Session) RequestHelp(ctx context.Context, reason string) (string, error) {
+// RequestHelp blocks until a human resolves the request, by Release or by ResolveHelp with the
+// same owner, and returns their note. owner names whose input channel answers it, the flow or one
+// of its assistants. Control changes, including the controller's grace expiring, leave it pending.
+func (s *Session) RequestHelp(ctx context.Context, owner, reason string) (string, error) {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -287,7 +289,7 @@ func (s *Session) RequestHelp(ctx context.Context, reason string) (string, error
 		s.mu.Unlock()
 		return "", ErrHelpPending
 	}
-	req := &helpRequest{reason: reason, note: make(chan string, 1)}
+	req := &helpRequest{owner: owner, reason: reason, note: make(chan string, 1)}
 	s.help = req
 	s.mu.Unlock()
 	s.publish(true)
@@ -311,10 +313,10 @@ func (s *Session) RequestHelp(ctx context.Context, reason string) (string, error
 	}
 }
 
-// ResolveHelp answers the pending help request without touching control.
-func (s *Session) ResolveHelp(note string) bool {
+// ResolveHelp answers the pending help request of owner without touching control.
+func (s *Session) ResolveHelp(owner, note string) bool {
 	s.mu.Lock()
-	if s.help == nil {
+	if s.help == nil || s.help.owner != owner {
 		s.mu.Unlock()
 		return false
 	}

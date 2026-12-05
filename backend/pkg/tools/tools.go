@@ -91,6 +91,8 @@ type BrowserSessions interface {
 type HelpGate interface {
 	// EnterWaiting marks the owner waiting; leave restores running unless the owner was stopped meanwhile.
 	EnterWaiting(ctx context.Context) (leave func(), err error)
+	// HelpOwner keys the help request to the owner, so only the owner's own input answers it.
+	HelpOwner() string
 }
 
 type ScreenshotProvider interface {

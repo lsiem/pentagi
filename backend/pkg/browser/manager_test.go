@@ -227,13 +227,13 @@ func TestManager_ResolveHelp_AnswersPendingRequest(t *testing.T) {
 	help := startHelp(context.Background(), s, "CAPTCHA on login")
 	waitForHelpReason(t, s, "CAPTCHA on login")
 
-	if !m.ResolveHelp(1, "solved it") {
+	if !m.ResolveHelp(1, testHelpOwner, "solved it") {
 		t.Fatal("ResolveHelp(1) = false, want true")
 	}
 	if r := awaitHelp(t, help); r.err != nil || r.note != "solved it" {
 		t.Errorf("RequestHelp = (%q, %v), want (\"solved it\", nil)", r.note, r.err)
 	}
-	if m.ResolveHelp(99, "nobody asked") {
+	if m.ResolveHelp(99, testHelpOwner, "nobody asked") {
 		t.Error("ResolveHelp(99) = true for a flow without a session")
 	}
 }

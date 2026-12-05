@@ -352,7 +352,7 @@ func TestSession_RequestHelp_ReturnsNoteOnResolveHelp(t *testing.T) {
 	ch := startHelp(context.Background(), s, "need credentials")
 	waitForHelpReason(t, s, "need credentials")
 
-	resolved := s.ResolveHelp("use admin/admin")
+	resolved := s.ResolveHelp(testHelpOwner, "use admin/admin")
 	r := awaitHelp(t, ch)
 
 	if !resolved {
@@ -423,7 +423,7 @@ func TestSession_RequestHelp_RefusesSecondRequest(t *testing.T) {
 	startHelp(context.Background(), s, "CAPTCHA on login")
 	waitForHelpReason(t, s, "CAPTCHA on login")
 
-	_, err := s.RequestHelp(context.Background(), "another")
+	_, err := s.RequestHelp(context.Background(), testHelpOwner, "another")
 
 	if !errors.Is(err, ErrHelpPending) {
 		t.Errorf("err = %v, want ErrHelpPending", err)
@@ -438,7 +438,7 @@ func TestSession_ResolveHelp_KeepsHumanControl(t *testing.T) {
 	help := startHelp(context.Background(), s, "need a one-time code")
 	waitForHelpReason(t, s, "need a one-time code")
 
-	if !s.ResolveHelp("123456") {
+	if !s.ResolveHelp(testHelpOwner, "123456") {
 		t.Fatal("ResolveHelp = false, want true")
 	}
 	awaitHelp(t, help)
@@ -457,10 +457,24 @@ func TestSession_ResolveHelp_KeepsHumanControl(t *testing.T) {
 	}
 }
 
+func TestSession_ResolveHelp_RefusesAnotherOwner(t *testing.T) {
+	s, _, _ := newTestSession(t)
+	help := startHelp(context.Background(), s, "CAPTCHA on login")
+	waitForHelpReason(t, s, "CAPTCHA on login")
+
+	if s.ResolveHelp("assistant:3", "what is the agent waiting for?") {
+		t.Error("ResolveHelp by another owner = true, want false")
+	}
+	assertStillBlocked(t, help, "RequestHelp")
+	if got := s.State().HelpReason; got != "CAPTCHA on login" {
+		t.Errorf("HelpReason = %q, want the request still pending", got)
+	}
+}
+
 func TestSession_ResolveHelp_ReturnsFalseWhenNonePending(t *testing.T) {
 	s, _, _ := newTestSession(t)
 
-	if s.ResolveHelp("anything") {
+	if s.ResolveHelp(testHelpOwner, "anything") {
 		t.Error("ResolveHelp = true, want false")
 	}
 }

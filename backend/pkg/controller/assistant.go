@@ -660,6 +660,10 @@ func (aw *assistantWorker) EnterWaiting(ctx context.Context) (func(), error) {
 	}, nil
 }
 
+func (aw *assistantWorker) HelpOwner() string {
+	return assistantHelpOwner(aw.id)
+}
+
 func (aw *assistantWorker) PutInput(ctx context.Context, input string, useAgents bool, resources []database.UserResource) error {
 	ctx, span := obs.Observer.NewSpan(ctx, obs.SpanKindInternal, "controller.assistantWorker.PutInput")
 	defer span.End()
@@ -670,7 +674,7 @@ func (aw *assistantWorker) PutInput(ctx context.Context, input string, useAgents
 		}
 	}
 
-	if aw.browsers.ResolveHelp(aw.flowID, input) {
+	if aw.browsers.ResolveHelp(aw.flowID, assistantHelpOwner(aw.id), input) {
 		if _, err := aw.aslw.PutFlowAssistantMsg(ctx, database.MsglogTypeInput, "", input); err != nil {
 			aw.logger.WithError(err).Warn("failed to log the input that answered a help request")
 		}

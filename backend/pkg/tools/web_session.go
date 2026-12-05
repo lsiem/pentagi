@@ -123,7 +123,7 @@ func elementStep(action WebSessionAction, nodeID int64) webSessionStep {
 }
 
 // requestHelp holds the agent, with its owner marked waiting, until a human answers by releasing
-// control or by sending the flow or one of its assistants an input.
+// control or by sending that owner an input.
 func (w *webSession) requestHelp(ctx context.Context, args json.RawMessage) (string, error) {
 	if w.gate == nil {
 		return "", errors.New("web_session_help is not available")
@@ -147,7 +147,7 @@ func (w *webSession) requestHelp(ctx context.Context, args json.RawMessage) (str
 	if err != nil {
 		return "", fmt.Errorf("failed to mark the agent waiting for help: %w", err)
 	}
-	note, err := session.RequestHelp(ctx, reason)
+	note, err := session.RequestHelp(ctx, w.gate.HelpOwner(), reason)
 	leave()
 	switch {
 	case err == nil:

@@ -380,7 +380,7 @@ func TestAssistant_PutInput_ResolvesPendingHelpInsteadOfQueueing(t *testing.T) {
 		browsers: browsers,
 		logger:   logrus.WithField("assistant_id", 3),
 	}
-	answered := requestHelp(t, browsers, reservedFlowID)
+	answered := requestHelp(t, browsers, reservedFlowID, assistantHelpOwner(3))
 
 	callerCtx, cancelCaller := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancelCaller()
@@ -392,4 +392,86 @@ func TestAssistant_PutInput_ResolvesPendingHelpInsteadOfQueueing(t *testing.T) {
 	assert.Equal(t, "use admin/admin", got.note)
 	assert.Equal(t, []lifecycleNote{{msgType: database.MsglogTypeInput, msg: "use admin/admin"}}, log.recorded(),
 		"the answer is logged as the user's input")
+}
+
+func TestAssistant_PutInput_QueuesWhenAnotherOwnerAwaitsHelp(t *testing.T) {
+	for _, tc := range []struct {
+		name, helpOwner string
+	}{
+		{"the flow awaits help", flowHelpOwner},
+		{"another assistant awaits help", assistantHelpOwner(4)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			browsers := newTestBrowsers(t, reservedFlowID)
+			ctx, cancel := context.WithCancel(context.Background())
+			t.Cleanup(cancel)
+			aw := &assistantWorker{
+				id:       3,
+				flowID:   reservedFlowID,
+				aslw:     &lifecycleAssistantLog{},
+				ctx:      ctx,
+				cancel:   cancel,
+				input:    make(chan assistantInput),
+				browsers: browsers,
+				logger:   logrus.WithField("assistant_id", 3),
+			}
+			requestHelp(t, browsers, reservedFlowID, tc.helpOwner)
+
+			taken := make(chan string, 1)
+			go func() {
+				select {
+				case ain := <-aw.input:
+					ain.reply.deliver(nil)
+					taken <- ain.input
+				case <-time.After(5 * time.Second):
+				}
+			}()
+
+			require.NoError(t, aw.PutInput(t.Context(), "what is the agent waiting for?", false, nil))
+			assert.Equal(t, "what is the agent waiting for?", controllerReceive(t, taken, "the assistant to take the input"))
+			assert.Equal(t, "solve the captcha", browsers.State(reservedFlowID).HelpReason,
+				"the assistant's input answered a help request it did not make")
+		})
+	}
+}
+
+func TestAssistant_EnterWaiting_RestoresRunningUnlessStopped(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		stop bool
+		want []database.AssistantStatus
+	}{
+		{"left normally", false, []database.AssistantStatus{database.AssistantStatusWaiting, database.AssistantStatusRunning}},
+		{"stopped meanwhile", true, []database.AssistantStatus{database.AssistantStatusWaiting}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := &lifecycleQuerier{}
+			ctx, cancel := context.WithCancel(context.Background())
+			t.Cleanup(cancel)
+			aw := &assistantWorker{
+				id:     3,
+				flowID: reservedFlowID,
+				db:     q,
+				pub:    &cascadeFakePublisher{},
+				ctx:    ctx,
+				cancel: cancel,
+				logger: logrus.WithField("assistant_id", 3),
+			}
+
+			leave, err := aw.EnterWaiting(t.Context())
+			require.NoError(t, err)
+			if tc.stop {
+				aw.cancel()
+			}
+			leave()
+
+			var got []database.AssistantStatus
+			q.mx.Lock()
+			for _, call := range q.statusCalls {
+				got = append(got, call.Status)
+			}
+			q.mx.Unlock()
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }

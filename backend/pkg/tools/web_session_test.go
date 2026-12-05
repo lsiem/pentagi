@@ -339,7 +339,7 @@ func TestWebSession_Handle_HelpWaitsThenReturnsNoteAndSnapshot(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 	rig.waitForHelpReason(t, "solve the captcha")
-	if !rig.sessions.ResolveHelp(webSessionFlowID, "solved") {
+	if !rig.sessions.ResolveHelp(webSessionFlowID, "flow", "solved") {
 		t.Fatal("ResolveHelp() = false, want the pending request answered")
 	}
 

@@ -176,7 +176,10 @@ func (d *fakeDriver) Pages() []*fakePage {
 	return append([]*fakePage(nil), d.pages...)
 }
 
-const testGrace = 50 * time.Millisecond
+const (
+	testGrace     = 50 * time.Millisecond
+	testHelpOwner = "flow"
+)
 
 type doResult struct {
 	intervention Intervention
@@ -212,7 +215,7 @@ func startDo(ctx context.Context, s *Session, calls *atomic.Int64) <-chan doResu
 func startHelp(ctx context.Context, s *Session, reason string) <-chan helpResult {
 	out := make(chan helpResult, 1)
 	go func() {
-		note, err := s.RequestHelp(ctx, reason)
+		note, err := s.RequestHelp(ctx, testHelpOwner, reason)
 		out <- helpResult{note, err}
 	}()
 	return out

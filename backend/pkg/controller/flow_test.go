@@ -727,6 +727,7 @@ func newHelpFlowWorker(t *testing.T, browsers *browser.Manager) (*flowWorker, *c
 		FlowID:    reservedFlowID,
 		Publisher: pub,
 		MsgLog:    NewFlowMsgLogWorker(q, reservedFlowID, pub),
+		Provider:  &lateInputFakeFlowProvider{},
 	}
 
 	return &flowWorker{
@@ -744,11 +745,11 @@ func newHelpFlowWorker(t *testing.T, browsers *browser.Manager) (*flowWorker, *c
 func TestFlow_PutInput_ResolvesPendingHelpInsteadOfQueueing(t *testing.T) {
 	browsers := newTestBrowsers(t, reservedFlowID)
 	fw, q := newHelpFlowWorker(t, browsers)
-	answered := requestHelp(t, browsers, reservedFlowID)
+	answered := requestHelp(t, browsers, reservedFlowID, flowHelpOwner)
 
 	callerCtx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	require.NoError(t, fw.PutInput(callerCtx, "use admin/admin", nil, nil),
+	require.NoError(t, fw.PutInput(callerCtx, "use admin/admin", &lateInputFakeProvider{}, nil),
 		"an input that answers a help request is not queued, so nothing waits for the worker to take it")
 
 	got := controllerReceive(t, answered, "the help request to be answered")
@@ -761,21 +762,40 @@ func TestFlow_PutInput_ResolvesPendingHelpInsteadOfQueueing(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []string{"use admin/admin"}, inputs, "the answer is logged as the user's input")
+	assert.Equal(t, int64(1), fw.flowCtx.Provider.(*lateInputFakeFlowProvider).switches.Load(),
+		"the provider chosen with the answer was dropped")
 }
 
-func TestFlow_PutInput_QueuesWhenNoHelpPending(t *testing.T) {
-	fw, _ := newHelpFlowWorker(t, newTestBrowsers(t, reservedFlowID))
+func TestFlow_PutInput_QueuesUnlessTheFlowAwaitsHelp(t *testing.T) {
+	for _, tc := range []struct {
+		name, helpOwner string
+	}{
+		{"no help pending", ""},
+		{"an assistant awaits help", assistantHelpOwner(3)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			browsers := newTestBrowsers(t, reservedFlowID)
+			fw, _ := newHelpFlowWorker(t, browsers)
+			if tc.helpOwner != "" {
+				requestHelp(t, browsers, reservedFlowID, tc.helpOwner)
+			}
 
-	taken := make(chan string, 1)
-	go func() {
-		select {
-		case flin := <-fw.input:
-			flin.reply.deliver(nil)
-			taken <- flin.input
-		case <-time.After(5 * time.Second):
-		}
-	}()
+			taken := make(chan string, 1)
+			go func() {
+				select {
+				case flin := <-fw.input:
+					flin.reply.deliver(nil)
+					taken <- flin.input
+				case <-time.After(5 * time.Second):
+				}
+			}()
 
-	require.NoError(t, fw.PutInput(t.Context(), "scan the host", nil, nil))
-	assert.Equal(t, "scan the host", controllerReceive(t, taken, "the worker to take the input"))
+			require.NoError(t, fw.PutInput(t.Context(), "scan the host", nil, nil))
+			assert.Equal(t, "scan the host", controllerReceive(t, taken, "the worker to take the input"))
+			if tc.helpOwner != "" {
+				assert.Equal(t, "solve the captcha", browsers.State(reservedFlowID).HelpReason,
+					"the flow's input answered the assistant's help request")
+			}
+		})
+	}
 }

@@ -149,14 +149,14 @@ func (m *Manager) State(flowID int64) State {
 	return ms.session.State()
 }
 
-func (m *Manager) ResolveHelp(flowID int64, note string) bool {
+func (m *Manager) ResolveHelp(flowID int64, owner, note string) bool {
 	if m == nil {
 		return false
 	}
 	m.mu.Lock()
 	ms, ok := m.sessions[flowID]
 	m.mu.Unlock()
-	return ok && ms.session.ResolveHelp(note)
+	return ok && ms.session.ResolveHelp(owner, note)
 }
 
 // Discard closes the flow's session and forgets it; the next Acquire creates a fresh one.

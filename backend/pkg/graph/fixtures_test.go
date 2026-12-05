@@ -195,7 +195,7 @@ func graphBrowsers(t *testing.T, flowID, controllerID int64, helpReason string) 
 		return browsers
 	}
 
-	go func() { _, _ = session.RequestHelp(t.Context(), helpReason) }()
+	go func() { _, _ = session.RequestHelp(t.Context(), "flow", helpReason) }()
 	deadline := time.After(5 * time.Second)
 	for browsers.State(flowID).HelpReason == "" {
 		select {

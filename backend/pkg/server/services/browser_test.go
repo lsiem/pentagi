@@ -411,7 +411,7 @@ func TestBrowser_ServeFlowBrowser_ReleaseCarriesNote(t *testing.T) {
 	takeControl(t, conn)
 	notes := make(chan string, 1)
 	go func() {
-		note, _ := s.RequestHelp(context.Background(), "log in")
+		note, _ := s.RequestHelp(context.Background(), "flow", "log in")
 		notes <- note
 	}()
 	readBrowserState(t, conn, func(m browserMessage) bool { return m.HelpReason == "log in" })
