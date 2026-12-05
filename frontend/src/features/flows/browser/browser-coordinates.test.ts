@@ -23,6 +23,12 @@ describe('toViewport', () => {
         expect(toViewport(640, 1100, rect(1280, 1200))).toBeNull();
     });
 
+    it('clamps a point on the bars or outside the canvas to the nearest edge on request', () => {
+        expect(toViewport(80, 100, rect(1600, 800), { clamp: true })).toEqual({ x: 0, y: 100 });
+        expect(toViewport(640, 1300, rect(1280, 1200), { clamp: true })).toEqual({ x: 640, y: 800 });
+        expect(toViewport(2000, -50, rect(1280, 800), { clamp: true })).toEqual({ x: 1280, y: 0 });
+    });
+
     it('subtracts the canvas offset', () => {
         expect(toViewport(110, 60, rect(1280, 800, 100, 50))).toEqual({ x: 10, y: 10 });
     });

@@ -190,6 +190,41 @@ describe('FlowBrowser', () => {
             ]);
         });
 
+        it('releases a button let go over the letterbox bars or outside the canvas', () => {
+            render(<FlowBrowser active />);
+            vi.spyOn(canvas(), 'getBoundingClientRect').mockReturnValue({
+                height: 400,
+                left: 0,
+                top: 0,
+                width: 800,
+            } as DOMRect);
+            const capture = vi.spyOn(canvas(), 'setPointerCapture');
+            fireEvent.pointerDown(canvas(), { button: 0, clientX: 400, clientY: 200, pointerId: 7 });
+            fireEvent.pointerMove(canvas(), { buttons: 1, clientX: 20, clientY: 200 });
+            fireEvent.pointerUp(canvas(), { button: 0, clientX: 20, clientY: 900 });
+
+            expect(capture).toHaveBeenCalledWith(7);
+            expect(socket.send.mock.calls).toEqual([
+                [{ action: 'down', button: 'left', type: 'mouse', x: 640, y: 400 }],
+                [{ action: 'move', button: 'left', type: 'mouse', x: 0, y: 400 }],
+                [{ action: 'up', button: 'left', type: 'mouse', x: 0, y: 800 }],
+            ]);
+        });
+
+        it('ignores a press or a free move on the letterbox bars', () => {
+            render(<FlowBrowser active />);
+            vi.spyOn(canvas(), 'getBoundingClientRect').mockReturnValue({
+                height: 400,
+                left: 0,
+                top: 0,
+                width: 800,
+            } as DOMRect);
+            fireEvent.pointerDown(canvas(), { button: 0, clientX: 20, clientY: 200 });
+            fireEvent.pointerMove(canvas(), { buttons: 0, clientX: 20, clientY: 200 });
+
+            expect(socket.send).not.toHaveBeenCalled();
+        });
+
         it('names the middle and right buttons', () => {
             render(<FlowBrowser active />);
             placeCanvas();

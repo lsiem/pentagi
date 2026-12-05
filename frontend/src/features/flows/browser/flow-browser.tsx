@@ -115,12 +115,14 @@ function FlowBrowser({ active }: FlowBrowserProps) {
         );
     }
 
-    const pointAt = (event: PointerEvent<HTMLCanvasElement>) =>
-        toViewport(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect());
+    // A button pressed on the image must be released in the remote browser even when let go over
+    // the bars or past the canvas, or Chromium keeps it held and every later move becomes a drag.
+    const pointAt = (event: PointerEvent<HTMLCanvasElement>, clamp: boolean) =>
+        toViewport(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect(), { clamp });
 
     const onPointerButton = (action: 'down' | 'up') => (event: PointerEvent<HTMLCanvasElement>) => {
         const button = MOUSE_BUTTONS[event.button];
-        const point = pointAt(event);
+        const point = pointAt(event, action === 'up');
 
         if (!you || !button || !point) {
             return;
@@ -130,16 +132,18 @@ function FlowBrowser({ active }: FlowBrowserProps) {
 
         if (action === 'down') {
             event.currentTarget.focus();
+            event.currentTarget.setPointerCapture(event.pointerId);
         }
 
         send({ action, button, type: 'mouse', ...point });
     };
 
     const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
-        const point = pointAt(event);
+        const button = pressedButton(event.buttons);
+        const point = pointAt(event, button !== '');
 
         if (you && point) {
-            send({ action: 'move', button: pressedButton(event.buttons), type: 'mouse', ...point });
+            send({ action: 'move', button, type: 'mouse', ...point });
         }
     };
 
