@@ -5,10 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -398,5 +403,82 @@ func TestWebSession_HandleHelp_RequiresMessage(t *testing.T) {
 	}
 	if entered, _ := rig.gate.counts(); entered != 0 {
 		t.Errorf("gate entered = %d, want 0", entered)
+	}
+}
+
+func webSessionRef(t *testing.T, snapshot, role, name string) int {
+	t.Helper()
+	m := regexp.MustCompile(`\[(\d+)\] ` + role + ` "` + regexp.QuoteMeta(name) + `"`).FindStringSubmatch(snapshot)
+	if m == nil {
+		t.Fatalf("no %s %q in snapshot:\n%s", role, name, snapshot)
+	}
+	ref, _ := strconv.Atoi(m[1])
+	return ref
+}
+
+func TestWebSession_Handle_SignsInThroughARealBrowser(t *testing.T) {
+	wsURL := os.Getenv("BROWSER_TEST_URL")
+	if wsURL == "" {
+		t.Skip("BROWSER_TEST_URL not set")
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprint(w, `<!doctype html><title>Sign in</title>
+<form action="/welcome"><label for="user">User</label><input id="user" name="user">
+<button type="submit">Sign in</button></form>`)
+	})
+	mux.HandleFunc("/welcome", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprintf(w, `<!doctype html><title>Welcome</title><p>Signed in as %s</p>`,
+			html.EscapeString(r.URL.Query().Get("user")))
+	})
+	site := httptest.NewServer(mux)
+	t.Cleanup(site.Close)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	driver, err := webbrowser.NewCDPDriver(ctx, wsURL)
+	if err != nil {
+		t.Fatalf("NewCDPDriver() error = %v", err)
+	}
+	t.Cleanup(func() { _ = driver.Close() })
+	manager := webbrowser.NewManager(driver, 2)
+	t.Cleanup(func() { manager.Discard(webSessionFlowID) })
+	task, subtask := int64(3), int64(5)
+	tool := NewWebSessionTool(webSessionFlowID, &task, &subtask, t.TempDir(), manager,
+		&browserScreenshotRecorder{}, &recordingHelpGate{})
+
+	handle := func(args map[string]any) string {
+		t.Helper()
+		result, err := tool.Handle(ctx, WebSessionToolName, mustJSON(args))
+		if err != nil {
+			t.Fatalf("Handle(%v) error = %v", args, err)
+		}
+		return result
+	}
+
+	opened := handle(map[string]any{"action": "open", "url": site.URL + "/", "message": "open the sign-in page"})
+	user := webSessionRef(t, opened, "input", "User")
+	signIn := webSessionRef(t, opened, "button", "Sign in")
+
+	typed := handle(map[string]any{"action": "type", "ref": user, "text": "alice", "message": "enter the user"})
+	if !strings.Contains(typed, `"User" value="alice"`) {
+		t.Errorf("after typing, snapshot = %q, want the field to hold alice", typed)
+	}
+
+	result := handle(map[string]any{"action": "click", "ref": signIn, "message": "submit the form"})
+	deadline := time.After(10 * time.Second)
+	for !strings.Contains(result, "Signed in as alice") {
+		select {
+		case <-deadline:
+			t.Fatalf("the result page never showed the signed-in user; last snapshot:\n%s", result)
+		case <-time.After(200 * time.Millisecond):
+		}
+		result = handle(map[string]any{"action": "read", "message": "read the result page"})
+	}
+	if !strings.Contains(result, "URL: "+site.URL+"/welcome?user=alice\n") {
+		t.Errorf("result page snapshot = %q, want the submitted form's URL", result)
 	}
 }

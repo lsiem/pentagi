@@ -77,6 +77,15 @@ func newCDPTestSite(t *testing.T) *httptest.Server {
 		}
 		_, _ = fmt.Fprintf(w, `<!doctype html><title>cookie %s</title>`, cookie)
 	})
+	mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprint(w, `<!doctype html><title>Log in</title>
+<form action="/welcome"><input name="user" aria-label="User"><button type="submit">Log in</button></form>`)
+	})
+	mux.HandleFunc("/welcome", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprint(w, `<!doctype html><title>Welcome</title><p>Signed in</p>`)
+	})
 	mux.HandleFunc("/trap", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = fmt.Fprint(w, cdpTestTrap)
@@ -280,6 +289,62 @@ func TestCDP_Press_EnterSubmitsTheFocusedForm(t *testing.T) {
 	}
 
 	cdpAwaitTitle(t, ctx, page, "submitted alice")
+}
+
+func cdpLoginPage(t *testing.T) (Page, context.Context, []Element) {
+	t.Helper()
+	site := newCDPTestSite(t)
+	page, ctx := newCDPTestPage(t, newCDPTestDriver(t))
+	if err := page.Navigate(ctx, site.URL+"/login"); err != nil {
+		t.Fatalf("Navigate() error = %v", err)
+	}
+	elements, _, err := page.Elements(ctx)
+	if err != nil {
+		t.Fatalf("Elements() error = %v", err)
+	}
+	return page, ctx, elements
+}
+
+// cdpAssertLanded reads the page at once, the screenshot first: it is what hangs when the input
+// returns before its navigation has loaded.
+func cdpAssertLanded(t *testing.T, ctx context.Context, page Page, inputStart time.Time) {
+	t.Helper()
+	if took := time.Since(inputStart); took > 10*time.Second {
+		t.Errorf("the input took %v, want it to return when the page has loaded", took)
+	}
+	shotCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if _, err := page.Screenshot(shotCtx); err != nil {
+		t.Errorf("Screenshot() after the navigation error = %v", err)
+	}
+	if _, title, err := page.Location(ctx); err != nil || title != "Welcome" {
+		t.Errorf("Location() title = %q, %v; want the page the form led to", title, err)
+	}
+}
+
+func TestCDP_Click_WaitsForTheNavigationItStarts(t *testing.T) {
+	page, ctx, elements := cdpLoginPage(t)
+
+	start := time.Now()
+	if err := page.Click(ctx, cdpElement(t, elements, "Log in").NodeID); err != nil {
+		t.Fatalf("Click() error = %v", err)
+	}
+
+	cdpAssertLanded(t, ctx, page, start)
+}
+
+func TestCDP_Press_WaitsForTheNavigationItStarts(t *testing.T) {
+	page, ctx, elements := cdpLoginPage(t)
+	if err := page.Type(ctx, cdpElement(t, elements, "User").NodeID, "alice"); err != nil {
+		t.Fatalf("Type() error = %v", err)
+	}
+
+	start := time.Now()
+	if err := page.Press(ctx, "Enter"); err != nil {
+		t.Fatalf("Press() error = %v", err)
+	}
+
+	cdpAssertLanded(t, ctx, page, start)
 }
 
 func TestCDP_Screenshot_ReturnsPNG(t *testing.T) {

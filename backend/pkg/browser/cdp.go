@@ -36,6 +36,10 @@ const (
 	screencastJPEG   = 70
 	snapshotGroup    = "pentagi-snapshot"
 	releaseTimeout   = 5 * time.Second
+
+	// An input that navigates, such as submitting a form, starts loading within this window.
+	navigationStartWindow = 250 * time.Millisecond
+	navigationLoadTimeout = 15 * time.Second
 )
 
 // cdpDriver holds one connection to the browser service and reconnects when it drops, so a
@@ -118,7 +122,12 @@ func (d *cdpDriver) NewPage(ctx context.Context) (Page, error) {
 		return nil, fmt.Errorf("failed to open a browser page: %w", err)
 	}
 
-	p := &cdpPage{ctx: pageCtx, cancel: cancel, targetID: chromedp.FromContext(pageCtx).Target.TargetID}
+	p := &cdpPage{
+		ctx:         pageCtx,
+		cancel:      cancel,
+		targetID:    chromedp.FromContext(pageCtx).Target.TargetID,
+		loadStarted: make(chan struct{}),
+	}
 	if p.detached, err = chromedp.Detached(pageCtx); err != nil {
 		cancel()
 		return nil, err
@@ -169,6 +178,10 @@ type cdpPage struct {
 	mu      sync.Mutex
 	popups  sync.Map // target.ID -> struct{}, the popups already redirected
 	closing sync.Once
+
+	loadMu      sync.Mutex
+	loadStarted chan struct{} // closed when the main frame starts loading, then replaced
+	loadStopped chan struct{} // non-nil while the main frame loads; closed when it stops
 }
 
 func (p *cdpPage) do(ctx context.Context, fn func(ctx context.Context) error) error {
@@ -419,7 +432,10 @@ func (p *cdpPage) Click(ctx context.Context, nodeID int64) error {
 		if len(quads.Quads) == 0 || len(quads.Quads[0]) < 8 {
 			return errors.New("the element is not visible")
 		}
-		var x, y float64
+		var (
+			x, y    float64
+			started <-chan struct{}
+		)
 		for i := 0; i < 8; i += 2 {
 			x += quads.Quads[0][i] / 4
 			y += quads.Quads[0][i+1] / 4
@@ -433,10 +449,14 @@ func (p *cdpPage) Click(ctx context.Context, nodeID int64) error {
 			if typ != input.DispatchMouseEventTypeMouseMoved {
 				params.Button, params.Buttons, params.ClickCount = input.MouseButtonLeft, 1, 1
 			}
+			if typ == input.DispatchMouseEventTypeMouseReleased {
+				started = p.nextLoadStart()
+			}
 			if _, err := chromedp.Call(ctx, input.DispatchMouseEvent, params); err != nil {
 				return err
 			}
 		}
+		p.awaitNavigation(ctx, started)
 		return nil
 	})
 }
@@ -502,13 +522,65 @@ func (p *cdpPage) Press(ctx context.Context, key string) error {
 		return fmt.Errorf("unknown key %q", key)
 	}
 	return p.do(ctx, func(ctx context.Context) error {
+		started := p.nextLoadStart()
 		for _, ev := range kb.Encode(r) {
 			if _, err := chromedp.Call(ctx, input.DispatchKeyEvent, *ev); err != nil {
 				return err
 			}
 		}
+		p.awaitNavigation(ctx, started)
 		return nil
 	})
+}
+
+func (p *cdpPage) nextLoadStart() <-chan struct{} {
+	p.loadMu.Lock()
+	defer p.loadMu.Unlock()
+	return p.loadStarted
+}
+
+// awaitNavigation holds the input until a navigation it started has loaded, or for at most
+// navigationLoadTimeout: Chromium leaves a screenshot requested while the new document commits
+// unanswered.
+func (p *cdpPage) awaitNavigation(ctx context.Context, started <-chan struct{}) {
+	select {
+	case <-started:
+	case <-time.After(navigationStartWindow):
+		return
+	case <-ctx.Done():
+		return
+	}
+
+	p.loadMu.Lock()
+	stopped := p.loadStopped
+	p.loadMu.Unlock()
+	if stopped == nil {
+		return
+	}
+	select {
+	case <-stopped:
+	case <-time.After(navigationLoadTimeout):
+	case <-ctx.Done():
+	}
+}
+
+func (p *cdpPage) onLoading(frame cdp.FrameID, started bool) {
+	if frame != cdp.FrameID(p.targetID) {
+		return
+	}
+	p.loadMu.Lock()
+	defer p.loadMu.Unlock()
+	switch {
+	case started:
+		if p.loadStopped == nil {
+			p.loadStopped = make(chan struct{})
+		}
+		close(p.loadStarted)
+		p.loadStarted = make(chan struct{})
+	case p.loadStopped != nil:
+		close(p.loadStopped)
+		p.loadStopped = nil
+	}
 }
 
 // keyNames maps DOM key names, such as "Enter" and "ArrowDown", to the rune kb encodes them by.
@@ -709,6 +781,12 @@ func (p *cdpPage) onEvent(ev any) {
 		go func() {
 			_, _ = chromedp.Call(p.ctx, page.HandleJavaScriptDialog, page.HandleJavaScriptDialogParams{Accept: true})
 		}()
+		return
+	case *page.EventFrameStartedLoading:
+		p.onLoading(ev.FrameID, true)
+		return
+	case *page.EventFrameStoppedLoading:
+		p.onLoading(ev.FrameID, false)
 		return
 	case *target.EventTargetCreated:
 		info = ev.TargetInfo
