@@ -4,6 +4,7 @@ import { baseUrl } from '@/models/api';
 
 export interface BrowserState {
     active: boolean;
+    controller: string;
     controllerId: null | number;
     helpReason: string;
     humanControl: boolean;
@@ -17,7 +18,8 @@ type FrameHandler = (jpeg: Blob) => void;
 const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_MAX_MS = 15_000;
 // A refused handshake (no access, feature off, flow gone) reaches the browser only as a close
-// before open, so attempts that never open are counted and retrying stops after this many.
+// before open, so a socket that has never opened stops retrying after this many attempts. One
+// that has opened retries for good: the server it reached is restarting, not refusing.
 const MAX_UNOPENED_ATTEMPTS = 5;
 const CONNECT_ERROR = 'Could not connect to the browser view';
 
@@ -29,6 +31,7 @@ const socketUrl = (flowId: string) => {
 
 const toState = (message: Record<string, unknown>): BrowserState => ({
     active: message.active === true,
+    controller: typeof message.controller === 'string' ? message.controller : '',
     controllerId: typeof message.controllerId === 'number' ? message.controllerId : null,
     helpReason: typeof message.helpReason === 'string' ? message.helpReason : '',
     humanControl: message.humanControl === true,
@@ -41,6 +44,8 @@ export function useBrowserSocket(flowId: null | string, enabled: boolean) {
     const [connected, setConnected] = useState(false);
     const [error, setError] = useState<null | string>(null);
     const [state, setState] = useState<BrowserState | null>(null);
+    const [stopped, setStopped] = useState(false);
+    const [generation, setGeneration] = useState(0);
     const socketRef = useRef<null | WebSocket>(null);
     const handlersRef = useRef(new Set<FrameHandler>());
 
@@ -52,6 +57,7 @@ export function useBrowserSocket(flowId: null | string, enabled: boolean) {
         let disposed = false;
         let attempt = 0;
         let unopened = 0;
+        let everOpened = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
 
         const connect = () => {
@@ -62,6 +68,7 @@ export function useBrowserSocket(flowId: null | string, enabled: boolean) {
 
             socket.onopen = () => {
                 opened = true;
+                everOpened = true;
                 attempt = 0;
                 unopened = 0;
                 setConnected(true);
@@ -104,8 +111,9 @@ export function useBrowserSocket(flowId: null | string, enabled: boolean) {
                     unopened += 1;
                     setError(CONNECT_ERROR);
 
-                    if (unopened >= MAX_UNOPENED_ATTEMPTS) {
+                    if (!everOpened && unopened >= MAX_UNOPENED_ATTEMPTS) {
                         setState(null);
+                        setStopped(true);
 
                         return;
                     }
@@ -126,8 +134,11 @@ export function useBrowserSocket(flowId: null | string, enabled: boolean) {
             setConnected(false);
             setState(null);
             setError(null);
+            setStopped(false);
         };
-    }, [flowId, enabled]);
+    }, [flowId, enabled, generation]);
+
+    const retry = useCallback(() => setGeneration((value) => value + 1), []);
 
     const send = useCallback((message: Record<string, unknown>) => {
         const socket = socketRef.current;
@@ -145,5 +156,5 @@ export function useBrowserSocket(flowId: null | string, enabled: boolean) {
         };
     }, []);
 
-    return { connected, error, onFrame, send, state };
+    return { connected, error, onFrame, retry, send, state, stopped };
 }

@@ -85,6 +85,7 @@ describe('useBrowserSocket', () => {
             latest().receive(
                 JSON.stringify({
                     active: true,
+                    controller: 'Alice',
                     controllerId: 7,
                     helpReason: 'captcha',
                     humanControl: true,
@@ -99,6 +100,7 @@ describe('useBrowserSocket', () => {
         expect(result.current.connected).toBe(true);
         expect(result.current.state).toEqual({
             active: true,
+            controller: 'Alice',
             controllerId: 7,
             helpReason: 'captcha',
             humanControl: true,
@@ -200,7 +202,33 @@ describe('useBrowserSocket', () => {
         expect(result.current.error).toBeNull();
     });
 
-    it('gives up after five attempts in a row that never open', () => {
+    it('gives up after five attempts when none has ever opened, and retries on request', () => {
+        vi.useFakeTimers();
+        const { result } = renderHook(() => useBrowserSocket('42', true));
+
+        for (let failed = 0; failed < 5; failed += 1) {
+            act(() => latest().drop());
+            act(() => {
+                vi.advanceTimersByTime(30_000);
+            });
+        }
+
+        expect(StubSocket.instances).toHaveLength(5);
+        expect(result.current.stopped).toBe(true);
+        expect(result.current.error).toBe('Could not connect to the browser view');
+
+        act(() => result.current.retry());
+
+        expect(StubSocket.instances).toHaveLength(6);
+        expect(result.current.stopped).toBe(false);
+
+        act(() => latest().open());
+
+        expect(result.current.connected).toBe(true);
+        expect(result.current.error).toBeNull();
+    });
+
+    it('keeps retrying once a connection has opened', () => {
         vi.useFakeTimers();
         const { result } = renderHook(() => useBrowserSocket('42', true));
 
@@ -210,7 +238,7 @@ describe('useBrowserSocket', () => {
             latest().drop();
         });
 
-        for (let failed = 0; failed < 5; failed += 1) {
+        for (let failed = 0; failed < 10; failed += 1) {
             act(() => {
                 vi.advanceTimersByTime(30_000);
             });
@@ -218,35 +246,10 @@ describe('useBrowserSocket', () => {
         }
 
         act(() => {
-            vi.advanceTimersByTime(60_000);
-        });
-
-        expect(StubSocket.instances).toHaveLength(6);
-        expect(result.current.state).toBeNull();
-        expect(result.current.error).toBe('Could not connect to the browser view');
-    });
-
-    it('counts only attempts in a row that never open', () => {
-        vi.useFakeTimers();
-        renderHook(() => useBrowserSocket('42', true));
-
-        const failAttempts = (count: number) => {
-            for (let failed = 0; failed < count; failed += 1) {
-                act(() => latest().drop());
-                act(() => {
-                    vi.advanceTimersByTime(30_000);
-                });
-            }
-        };
-
-        failAttempts(4);
-        act(() => latest().open());
-        act(() => latest().drop());
-        act(() => {
             vi.advanceTimersByTime(30_000);
         });
-        failAttempts(4);
 
-        expect(StubSocket.instances).toHaveLength(10);
+        expect(StubSocket.instances).toHaveLength(12);
+        expect(result.current.stopped).toBe(false);
     });
 });
