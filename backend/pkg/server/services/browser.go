@@ -52,10 +52,12 @@ type browserConnKey struct {
 	userID int64
 }
 
-// NewBrowserService checks the origin of an upgrade the way the GraphQL WebSocket does: a page
-// on another site must not drive the browser with the user's cookie.
+// NewBrowserService accepts an upgrade with no Origin, from its own origin or from one listed in
+// origins: a page on another origin must not watch or drive the browser with the user's cookie,
+// and SameSite does not stop one on another port or a sibling subdomain. The frontend connects
+// from its own origin, so the "*" of the default CORS_ORIGINS does not open this endpoint.
 func NewBrowserService(db *gorm.DB, browsers *browser.Manager, origins []string) *BrowserService {
-	ov := newOriginValidator(origins)
+	ov := newOriginValidator(slices.DeleteFunc(slices.Clone(origins), func(o string) bool { return o == "*" }))
 	return &BrowserService{
 		db:       db,
 		browsers: browsers,

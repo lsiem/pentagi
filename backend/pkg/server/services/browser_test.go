@@ -18,6 +18,7 @@ import (
 	"github.com/jinzhu/gorm"
 	"github.com/sirupsen/logrus"
 	"github.com/sirupsen/logrus/hooks/test"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -36,7 +37,7 @@ type browserFixture struct {
 	srv    *httptest.Server
 }
 
-func newBrowserFixture(t *testing.T, mgr *browser.Manager, driver *fakeBrowserDriver) *browserFixture {
+func newBrowserFixture(t *testing.T, mgr *browser.Manager, driver *fakeBrowserDriver, origins []string) *browserFixture {
 	t.Helper()
 	db := setupFlowFileServiceTestDB(t)
 	seedFlow(t, db, browserTestFlowID, 1)
@@ -48,7 +49,7 @@ func newBrowserFixture(t *testing.T, mgr *browser.Manager, driver *fakeBrowserDr
 		c.Set("uid", uid)
 		c.Set("prm", strings.Split(c.GetHeader("X-Test-Prm"), ","))
 	})
-	svc := NewBrowserService(db, mgr, nil)
+	svc := NewBrowserService(db, mgr, origins)
 	engine.GET("/flows/:flowID/browser/ws", svc.ServeFlowBrowser)
 	srv := httptest.NewServer(engine)
 	t.Cleanup(srv.Close)
@@ -60,7 +61,7 @@ func newEnabledBrowserFixture(t *testing.T) *browserFixture {
 	t.Helper()
 	driver := &fakeBrowserDriver{}
 	mgr := browser.NewManager(driver, 10, browser.WithDisconnectGrace(50*time.Millisecond))
-	return newBrowserFixture(t, mgr, driver)
+	return newBrowserFixture(t, mgr, driver, []string{"*"})
 }
 
 func (f *browserFixture) acquire(t *testing.T) (*browser.Session, *fakeBrowserPage) {
@@ -160,7 +161,7 @@ func TestBrowser_ServeFlowBrowser_Returns404WhenDisabled(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newBrowserFixture(t, tc.mgr, nil)
+			f := newBrowserFixture(t, tc.mgr, nil, []string{"*"})
 
 			_, resp, err := f.dial(t, 1, browserEditPrivs)
 
@@ -212,18 +213,44 @@ func TestBrowser_ServeFlowBrowser_Returns403ForForeignFlow(t *testing.T) {
 	}
 }
 
-func TestBrowser_ServeFlowBrowser_RefusesForeignOrigin(t *testing.T) {
-	f := newEnabledBrowserFixture(t)
-	url := "ws" + strings.TrimPrefix(f.srv.URL, "http") + fmt.Sprintf("/flows/%d/browser/ws", browserTestFlowID)
-	header := http.Header{}
-	header.Set("X-Test-Uid", "1")
-	header.Set("X-Test-Prm", strings.Join(browserEditPrivs, ","))
-	header.Set("Origin", "https://evil.test")
+func TestBrowser_ServeFlowBrowser_AcceptsOnlyItsOwnOrListedOrigins(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		origins []string
+		origin  func(srvHost string) string
+		status  int
+	}{
+		{"a foreign origin under the default allow-all", []string{"*"},
+			func(string) string { return "https://evil.test" }, http.StatusForbidden},
+		{"another port of the same host", []string{"*"},
+			func(host string) string { return "http://" + strings.Split(host, ":")[0] + ":3000" }, http.StatusForbidden},
+		{"the server's own origin", []string{"*"},
+			func(host string) string { return "http://" + host }, http.StatusSwitchingProtocols},
+		{"no origin, as a non-browser client sends", []string{"*"},
+			func(string) string { return "" }, http.StatusSwitchingProtocols},
+		{"an explicitly listed origin", []string{"https://ui.example"},
+			func(string) string { return "https://ui.example" }, http.StatusSwitchingProtocols},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			driver := &fakeBrowserDriver{}
+			f := newBrowserFixture(t, browser.NewManager(driver, 10), driver, tc.origins)
+			url := "ws" + strings.TrimPrefix(f.srv.URL, "http") + fmt.Sprintf("/flows/%d/browser/ws", browserTestFlowID)
+			header := http.Header{}
+			header.Set("X-Test-Uid", "1")
+			header.Set("X-Test-Prm", strings.Join(browserEditPrivs, ","))
+			if origin := tc.origin(strings.TrimPrefix(f.srv.URL, "http://")); origin != "" {
+				header.Set("Origin", origin)
+			}
 
-	_, resp, err := websocket.DefaultDialer.Dial(url, header)
+			conn, resp, err := websocket.DefaultDialer.Dial(url, header)
+			if conn != nil {
+				t.Cleanup(func() { conn.Close() })
+			}
 
-	require.ErrorIs(t, err, websocket.ErrBadHandshake)
-	require.Equal(t, http.StatusForbidden, resp.StatusCode)
+			require.NotNil(t, resp, "dial error = %v", err)
+			assert.Equal(t, tc.status, resp.StatusCode)
+		})
+	}
 }
 
 func TestBrowser_ServeFlowBrowser_SendsStateOnConnect(t *testing.T) {
