@@ -504,6 +504,8 @@ func (p *fakeBrowserPage) InsertText(ctx context.Context, text string) error {
 	return p.record(ctx, "InsertText")
 }
 
+func (p *fakeBrowserPage) Navigations() uint64 { return 0 }
+
 func (p *fakeBrowserPage) Close() error {
 	return p.record(context.Background(), "Close")
 }

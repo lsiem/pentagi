@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -178,6 +179,8 @@ type cdpPage struct {
 	mu      sync.Mutex
 	popups  sync.Map // target.ID -> struct{}, the popups already redirected
 	closing sync.Once
+
+	navigations atomic.Uint64
 
 	loadMu      sync.Mutex
 	loadStarted chan struct{} // closed when the main frame starts loading, then replaced
@@ -759,6 +762,10 @@ func (p *cdpPage) InsertText(ctx context.Context, text string) error {
 	})
 }
 
+func (p *cdpPage) Navigations() uint64 {
+	return p.navigations.Load()
+}
+
 // Close closes the tab and disposes of its browser context, with its cookies and storage.
 func (p *cdpPage) Close() error {
 	var err error
@@ -781,6 +788,11 @@ func (p *cdpPage) onEvent(ev any) {
 		go func() {
 			_, _ = chromedp.Call(p.ctx, page.HandleJavaScriptDialog, page.HandleJavaScriptDialogParams{Accept: true})
 		}()
+		return
+	case *page.EventFrameNavigated:
+		if ev.Frame != nil && ev.Frame.ID == cdp.FrameID(p.targetID) {
+			p.navigations.Add(1)
+		}
 		return
 	case *page.EventFrameStartedLoading:
 		p.onLoading(ev.FrameID, true)

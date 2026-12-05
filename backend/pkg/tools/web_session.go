@@ -33,8 +33,17 @@ type webSession struct {
 	gate      HelpGate
 
 	mu   sync.Mutex
-	refs map[int]int64 // replaced by every action, cleared by a failed one
+	refs webSessionRefs // replaced by every action, cleared by a failed one
 }
+
+// webSessionRefs are valid only on the session and at the epoch they were read at.
+type webSessionRefs struct {
+	session *webbrowser.Session
+	epoch   uint64
+	nodes   map[int]int64
+}
+
+var errWebSessionStale = errors.New("the page changed since it was last read")
 
 func NewWebSessionTool(
 	flowID int64, taskID, subtaskID *int64,
@@ -60,6 +69,12 @@ func (w *webSession) IsAvailable() bool {
 
 type webSessionStep func(ctx context.Context, page webbrowser.Page) error
 
+// webSessionAction is what perform applies; refs is set for an action on an element reference.
+type webSessionAction struct {
+	step webSessionStep
+	refs *webSessionRefs
+}
+
 func (w *webSession) Handle(ctx context.Context, name string, args json.RawMessage) (string, error) {
 	if !w.IsAvailable() {
 		return "", errors.New("web_session is not available")
@@ -77,7 +92,10 @@ func (w *webSession) Handle(ctx context.Context, name string, args json.RawMessa
 		return "", fmt.Errorf("failed to unmarshal web_session action: %w", err)
 	}
 
-	var step webSessionStep
+	var (
+		step webSessionStep
+		refs *webSessionRefs
+	)
 	switch action.Action {
 	case "read":
 	case "open":
@@ -87,12 +105,13 @@ func (w *webSession) Handle(ctx context.Context, name string, args json.RawMessa
 		}
 		step = func(ctx context.Context, page webbrowser.Page) error { return page.Navigate(ctx, target) }
 	case "click", "type", "select":
-		nodeID, ok := w.node(action.Ref)
+		current := w.currentRefs()
+		nodeID, ok := current.nodes[action.Ref]
 		if !ok {
 			return fmt.Sprintf("element [%d] is not on the current page: read the page again "+
 				"and use a number from that result", action.Ref), nil
 		}
-		step = elementStep(action, nodeID)
+		step, refs = elementStep(action, nodeID), &current
 	case "press":
 		if action.Key == "" {
 			return "press needs a key, such as Enter", nil
@@ -108,7 +127,7 @@ func (w *webSession) Handle(ctx context.Context, name string, args json.RawMessa
 		return "", fmt.Errorf("unknown web_session action: %q", action.Action)
 	}
 
-	return w.run(ctx, action.Action, step)
+	return w.run(ctx, action.Action, webSessionAction{step: step, refs: refs})
 }
 
 func elementStep(action WebSessionAction, nodeID int64) webSessionStep {
@@ -167,7 +186,7 @@ func (w *webSession) requestHelp(ctx context.Context, args json.RawMessage) (str
 		b.WriteString("Note: " + note + "\n")
 	}
 	b.WriteString("\n")
-	_, page, err := w.perform(ctx, logger, session, "read", nil)
+	_, page, err := w.perform(ctx, logger, session, "read", webSessionAction{})
 	if err != nil {
 		return "", err
 	}
@@ -194,32 +213,35 @@ func (w *webSession) acquire(ctx context.Context, logger *logrus.Entry) (*webbro
 	return nil, fmt.Sprintf("web_session could not open a browser: %v", err), nil
 }
 
-func (w *webSession) run(ctx context.Context, actionName string, step webSessionStep) (string, error) {
+func (w *webSession) run(ctx context.Context, actionName string, act webSessionAction) (string, error) {
 	logger := w.logger(ctx, actionName)
 	session, result, err := w.acquire(ctx, logger)
 	if session == nil {
 		return result, err
 	}
-	intervention, result, err := w.perform(ctx, logger, session, actionName, step)
+	intervention, result, err := w.perform(ctx, logger, session, actionName, act)
 	if err != nil {
 		return "", err
 	}
 	return interventionPrefix(intervention) + result, nil
 }
 
-// perform applies step, when there is one, and reads the page back in the same turn of control, so
-// a human cannot change the page between the action and the snapshot the agent receives. Its
-// result is the snapshot, or what went wrong, without the intervention prefix.
+// perform applies the action's step, when there is one, and reads the page back in the same turn
+// of control, so a human cannot change the page between the action and the snapshot the agent
+// receives. An element reference is checked in that turn too: one read before the page changed
+// may name another element of the new page. The result is the snapshot, or what went wrong,
+// without the intervention prefix.
 func (w *webSession) perform(
 	ctx context.Context,
 	logger *logrus.Entry,
 	session *webbrowser.Session,
 	actionName string,
-	step webSessionStep,
+	act webSessionAction,
 ) (webbrowser.Intervention, string, error) {
 
 	var (
 		snapshot   webbrowser.Snapshot
+		epoch      uint64
 		pageURL    string
 		screenshot []byte
 	)
@@ -227,11 +249,17 @@ func (w *webSession) perform(
 		opCtx, cancel := context.WithTimeout(ctx, webSessionActionTimeout)
 		defer cancel()
 
-		if step != nil {
-			if err := step(opCtx, page); err != nil {
+		if act.refs != nil && (act.refs.session != session || act.refs.epoch != session.Epoch()) {
+			return errWebSessionStale
+		}
+		if act.step != nil {
+			err := act.step(opCtx, page)
+			session.Touch()
+			if err != nil {
 				return err
 			}
 		}
+		epoch = session.Epoch()
 		url, title, err := page.Location(opCtx)
 		if err != nil {
 			return err
@@ -242,7 +270,7 @@ func (w *webSession) perform(
 		}
 		pageURL, snapshot = url, webbrowser.Render(url, title, text, elements)
 
-		if step != nil {
+		if act.step != nil {
 			screenshot, err = page.Screenshot(opCtx)
 			if errors.Is(err, webbrowser.ErrPageLost) {
 				return err
@@ -259,7 +287,7 @@ func (w *webSession) perform(
 	case ctx.Err() != nil:
 		return intervention, "", ctx.Err()
 	case pageLost(err):
-		w.setRefs(nil)
+		w.setRefs(webSessionRefs{})
 		// A lost page is discarded so the next Acquire opens a new one. A closed session has
 		// already left the registry; discarding by flow would close the fresh session another
 		// agent of the flow may have opened since.
@@ -270,12 +298,12 @@ func (w *webSession) perform(
 		return intervention, fmt.Sprintf("the browser session was lost (%v); the next web_session action "+
 			"starts a new browser with no page open", err), nil
 	default:
-		w.setRefs(nil)
+		w.setRefs(webSessionRefs{})
 		return intervention, fmt.Sprintf("web_session %s failed: %v. Read the page again before acting on it.",
 			actionName, err), nil
 	}
 
-	w.setRefs(snapshot.Refs)
+	w.setRefs(webSessionRefs{session: session, epoch: epoch, nodes: snapshot.Refs})
 	if screenshot != nil {
 		w.storeScreenshot(ctx, logger, screenshot, pageURL)
 	}
@@ -296,14 +324,13 @@ func (w *webSession) storeScreenshot(ctx context.Context, logger *logrus.Entry, 
 	}
 }
 
-func (w *webSession) node(ref int) (int64, bool) {
+func (w *webSession) currentRefs() webSessionRefs {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	nodeID, ok := w.refs[ref]
-	return nodeID, ok
+	return w.refs
 }
 
-func (w *webSession) setRefs(refs map[int]int64) {
+func (w *webSession) setRefs(refs webSessionRefs) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.refs = refs

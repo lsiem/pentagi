@@ -159,6 +159,55 @@ func TestSession_Do_ReturnsWhenTheLocationRefreshHangs(t *testing.T) {
 	}
 }
 
+func TestSession_Epoch_ChangesOnlyWhenThePageMayHaveChanged(t *testing.T) {
+	cases := []struct {
+		name    string
+		act     func(t *testing.T, s *Session, page *fakePage)
+		changed bool
+	}{
+		{"a human takes control", func(t *testing.T, s *Session, _ *fakePage) {
+			if err := s.Take(7, false); err != nil {
+				t.Fatalf("Take: %v", err)
+			}
+		}, true},
+		{"a human input that can navigate", func(t *testing.T, s *Session, _ *fakePage) {
+			if err := s.Take(7, false); err != nil {
+				t.Fatalf("Take: %v", err)
+			}
+			before := s.Epoch()
+			if err := s.Human(context.Background(), 7, func(Page) error { return nil }); err != nil {
+				t.Fatalf("Human: %v", err)
+			}
+			if s.Epoch() == before {
+				t.Error("Epoch unchanged by a human input that can navigate")
+			}
+		}, true},
+		{"an agent action is touched", func(t *testing.T, s *Session, _ *fakePage) { s.Touch() }, true},
+		{"the page navigates on its own", func(t *testing.T, _ *Session, page *fakePage) {
+			page.mu.Lock()
+			page.navigations++
+			page.mu.Unlock()
+		}, true},
+		{"an agent read", func(t *testing.T, s *Session, _ *fakePage) {
+			if _, err := s.Do(context.Background(), func(Page) error { return nil }); err != nil {
+				t.Fatalf("Do: %v", err)
+			}
+		}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, page, _ := newTestSession(t)
+			before := s.Epoch()
+
+			tc.act(t, s, page)
+
+			if changed := s.Epoch() != before; changed != tc.changed {
+				t.Errorf("Epoch changed = %v, want %v", changed, tc.changed)
+			}
+		})
+	}
+}
+
 func TestSession_Take_RefusesSecondUser(t *testing.T) {
 	s, _, _ := newTestSession(t)
 	if err := s.Take(7, false); err != nil {

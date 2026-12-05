@@ -160,6 +160,78 @@ func TestWebSession_Handle_ReferencesExpireAfterNavigation(t *testing.T) {
 	}
 }
 
+func TestWebSession_Handle_RefusesReferencesReadBeforeThePageChanged(t *testing.T) {
+	cases := []struct {
+		name   string
+		change func(t *testing.T, rig *webSessionRig)
+	}{
+		{"a human took control and navigated", func(t *testing.T, rig *webSessionRig) {
+			s := rig.session(t)
+			if err := s.Take(7, false); err != nil {
+				t.Fatalf("Take() error = %v", err)
+			}
+			err := s.Human(t.Context(), 7, func(p webbrowser.Page) error {
+				return p.Navigate(t.Context(), "https://t.example/next")
+			})
+			if err != nil {
+				t.Fatalf("Human() error = %v", err)
+			}
+			if err := s.Release(7, ""); err != nil {
+				t.Fatalf("Release() error = %v", err)
+			}
+		}},
+		{"another tool instance navigated", func(t *testing.T, rig *webSessionRig) {
+			task, subtask := int64(3), int64(6)
+			other := NewWebSessionTool(webSessionFlowID, &task, &subtask, rig.dataDir, rig.sessions, rig.scp, rig.gate)
+			args := mustJSON(map[string]any{"action": "open", "url": "https://t.example/next", "message": "m"})
+			if _, err := other.Handle(t.Context(), WebSessionToolName, args); err != nil {
+				t.Fatalf("Handle() error = %v", err)
+			}
+		}},
+		{"another tool instance scrolled", func(t *testing.T, rig *webSessionRig) {
+			task, subtask := int64(3), int64(6)
+			other := NewWebSessionTool(webSessionFlowID, &task, &subtask, rig.dataDir, rig.sessions, rig.scp, rig.gate)
+			args := mustJSON(map[string]any{"action": "scroll", "delta_y": 400, "message": "m"})
+			if _, err := other.Handle(t.Context(), WebSessionToolName, args); err != nil {
+				t.Fatalf("Handle() error = %v", err)
+			}
+		}},
+		{"the page navigated on its own", func(t *testing.T, rig *webSessionRig) {
+			if err := rig.page.Navigate(t.Context(), "https://t.example/next"); err != nil {
+				t.Fatalf("Navigate() error = %v", err)
+			}
+		}},
+		{"the session was replaced", func(t *testing.T, rig *webSessionRig) {
+			rig.sessions.Discard(webSessionFlowID)
+			rig.page.mu.Lock()
+			rig.page.url = "https://t.example/next"
+			rig.page.mu.Unlock()
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rig := newWebSessionRig(t)
+			rig.handle(t, map[string]any{"action": "read", "message": "m"})
+			tc.change(t, rig)
+
+			result := rig.handle(t, map[string]any{"action": "click", "ref": 1, "message": "m"})
+
+			if !strings.Contains(result, "Read the page again") {
+				t.Errorf("result = %q, want it to ask for a fresh read", result)
+			}
+			for _, call := range rig.page.Calls() {
+				if strings.HasPrefix(call, "Click") {
+					t.Errorf("page recorded %q, want no click on a reference from the old page", call)
+				}
+			}
+			again := rig.handle(t, map[string]any{"action": "click", "ref": 1, "message": "m"})
+			if !strings.Contains(again, "is not on the current page") {
+				t.Errorf("second click result = %q, want the references cleared", again)
+			}
+		})
+	}
+}
+
 func TestWebSession_Handle_PrefixesResultAfterHumanIntervention(t *testing.T) {
 	rig := newWebSessionRig(t)
 	s := rig.session(t)

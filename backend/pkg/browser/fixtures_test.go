@@ -19,6 +19,14 @@ type fakePage struct {
 	casts    int
 	stops    int
 	hangLoc  bool
+
+	navigations uint64
+}
+
+func (p *fakePage) Navigations() uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.navigations
 }
 
 func (p *fakePage) record(ctx context.Context, call string) error {

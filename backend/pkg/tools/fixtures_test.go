@@ -945,6 +945,14 @@ type fakeBrowserPage struct {
 	calls    []string
 	failWith error
 	shotErr  error
+
+	navigations uint64
+}
+
+func (p *fakeBrowserPage) Navigations() uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.navigations
 }
 
 func (p *fakeBrowserPage) record(ctx context.Context, call string) error {
@@ -970,6 +978,7 @@ func (p *fakeBrowserPage) Navigate(ctx context.Context, url string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.url = url
+	p.navigations++
 	return nil
 }
 

@@ -57,6 +57,8 @@ type Page interface {
 	DispatchWheel(ctx context.Context, ev WheelEvent) error
 	DispatchKey(ctx context.Context, ev KeyEvent) error
 	InsertText(ctx context.Context, text string) error
+	// Navigations counts the documents the main frame has committed, whoever navigated it.
+	Navigations() uint64
 	Close() error
 }
 
@@ -99,6 +101,7 @@ type Session struct {
 	graceTimer *time.Timer
 	graceGen   uint64
 	url, title string
+	marks      uint64
 
 	pubMu sync.Mutex
 
@@ -186,6 +189,7 @@ func (s *Session) Take(userID int64, admin bool) error {
 	s.stopGraceLocked()
 	s.controller = userID
 	s.intervened = true
+	s.marks++
 	s.mu.Unlock()
 	s.publish(true)
 	return nil
@@ -271,9 +275,28 @@ func (s *Session) human(ctx context.Context, userID int64, fn func(Page) error, 
 	}
 	err := fn(s.page)
 	if refresh {
+		s.Touch()
 		s.refreshLocation(ctx)
 	}
 	return err
+}
+
+// Epoch identifies the page as an action leaves it: it changes when a human takes control or sends
+// input that can navigate, when an agent action is touched, and when the main frame commits a new
+// document. Backend node ids restart in a new renderer, so an element reference read under one
+// epoch may name a different element under the next.
+func (s *Session) Epoch() uint64 {
+	s.mu.Lock()
+	marks := s.marks
+	s.mu.Unlock()
+	return marks + s.page.Navigations()
+}
+
+// Touch records an agent action on the page, so references read before it are refused.
+func (s *Session) Touch() {
+	s.mu.Lock()
+	s.marks++
+	s.mu.Unlock()
 }
 
 // RequestHelp blocks until a human resolves the request, by Release or by ResolveHelp with the
