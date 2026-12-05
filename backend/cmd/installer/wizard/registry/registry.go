@@ -81,6 +81,7 @@ func (r *registry) initScreens() {
 	r.screens[models.AIAgentsSettingsFormScreen] = models.NewAIAgentsSettingsFormModel(r.controller, r.styles, r.window)
 	r.screens[models.SearchEnginesFormScreen] = models.NewSearchEnginesFormModel(r.controller, r.styles, r.window)
 	r.screens[models.ScraperFormScreen] = models.NewScraperFormModel(r.controller, r.styles, r.window)
+	r.screens[models.BrowserFormScreen] = models.NewBrowserFormModel(r.controller, r.styles, r.window)
 	r.screens[models.DockerFormScreen] = models.NewDockerFormModel(r.controller, r.styles, r.window)
 
 	// Embedder Form

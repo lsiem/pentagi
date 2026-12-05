@@ -68,8 +68,10 @@ func TestComponents_ImageComponent_MatchesTheComposeContainersBothWays(t *testin
 			t.Errorf("component %s is observed through container %q, which no compose file declares", component, container)
 		}
 	}
+	// The update service's contract has no component type for a third-party image.
+	notAComponent := map[string]bool{"browser": true}
 	for container, file := range declared {
-		if _, reported := observed[container]; !reported {
+		if _, reported := observed[container]; !reported && !notAComponent[container] {
 			t.Errorf("container %q in %s is not reported as a component, so it is never checked for updates", container, file)
 		}
 	}

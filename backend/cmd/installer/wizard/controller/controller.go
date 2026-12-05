@@ -26,6 +26,7 @@ const (
 	DefaultScraperBaseURL     = "https://scraper/"
 	DefaultScraperDomain      = "scraper"
 	DefaultScraperSchema      = "https"
+	DefaultBrowserURL         = "ws://browser:9222"
 )
 
 type Controller interface {
@@ -42,6 +43,7 @@ type Controller interface {
 	EmbedderConfigController
 	AIAgentsConfigController
 	ScraperConfigController
+	BrowserConfigController
 	SearchEnginesConfigController
 	DockerConfigController
 	ChangesConfigController
@@ -101,6 +103,12 @@ type SearchEnginesConfigController interface {
 	GetSearchEnginesConfig() *SearchEnginesConfig
 	UpdateSearchEnginesConfig(config *SearchEnginesConfig) error
 	ResetSearchEnginesConfig() *SearchEnginesConfig
+}
+
+type BrowserConfigController interface {
+	GetBrowserConfig() *BrowserConfig
+	UpdateBrowserConfig(config *BrowserConfig) error
+	ResetBrowserConfig() *BrowserConfig
 }
 
 type DockerConfigController interface {
@@ -1701,6 +1709,69 @@ func (c *controller) ResetScraperConfig() *ScraperConfig {
 	return c.GetScraperConfig()
 }
 
+type BrowserConfig struct {
+	URL         loader.EnvVar // BROWSER_URL
+	Image       loader.EnvVar // BROWSER_IMAGE
+	MaxSessions loader.EnvVar // BROWSER_MAX_SESSIONS
+
+	Mode string // "enabled" or "disabled", computed from URL
+}
+
+var browserVariables = []string{"BROWSER_URL", "BROWSER_IMAGE", "BROWSER_MAX_SESSIONS"}
+
+func (c *controller) GetBrowserConfig() *BrowserConfig {
+	vars, _ := c.GetVars(browserVariables)
+
+	config := &BrowserConfig{
+		URL:         vars["BROWSER_URL"],
+		Image:       vars["BROWSER_IMAGE"],
+		MaxSessions: vars["BROWSER_MAX_SESSIONS"],
+		Mode:        "disabled",
+	}
+	if config.URL.Value != "" {
+		config.Mode = "enabled"
+	}
+
+	return config
+}
+
+// UpdateBrowserConfig keeps the image and session cap while disabled, so enabling again restores them.
+func (c *controller) UpdateBrowserConfig(config *BrowserConfig) error {
+	if config == nil {
+		return fmt.Errorf("config cannot be nil")
+	}
+
+	var browserURL string
+	switch config.Mode {
+	case "enabled":
+		browserURL = config.URL.Value
+		if browserURL == "" {
+			browserURL = DefaultBrowserURL
+		}
+	case "disabled":
+	default:
+		return fmt.Errorf("unsupported browser mode: %s", config.Mode)
+	}
+
+	if err := c.SetVars(map[string]string{
+		"BROWSER_URL":          browserURL,
+		"BROWSER_IMAGE":        config.Image.Value,
+		"BROWSER_MAX_SESSIONS": config.MaxSessions.Value,
+	}); err != nil {
+		return fmt.Errorf("failed to update browser configuration: %w", err)
+	}
+
+	return nil
+}
+
+func (c *controller) ResetBrowserConfig() *BrowserConfig {
+	if err := c.ResetVars(browserVariables); err != nil {
+		return nil
+	}
+
+	return c.GetBrowserConfig()
+}
+
 // SearchEnginesConfig represents search engines configuration settings
 type SearchEnginesConfig struct {
 	// direct form field mappings using loader.EnvVar
@@ -2531,6 +2602,10 @@ func (c *controller) getVariableDescription(varName string) string {
 		"LOCAL_SCRAPER_PASSWORD":                locale.EnvDesc_LOCAL_SCRAPER_PASSWORD,
 		"LOCAL_SCRAPER_MAX_CONCURRENT_SESSIONS": locale.EnvDesc_LOCAL_SCRAPER_MAX_CONCURRENT_SESSIONS,
 
+		"BROWSER_URL":          locale.EnvDesc_BROWSER_URL,
+		"BROWSER_IMAGE":        locale.EnvDesc_BROWSER_IMAGE,
+		"BROWSER_MAX_SESSIONS": locale.EnvDesc_BROWSER_MAX_SESSIONS,
+
 		"DUCKDUCKGO_ENABLED":    locale.EnvDesc_DUCKDUCKGO_ENABLED,
 		"DUCKDUCKGO_REGION":     locale.EnvDesc_DUCKDUCKGO_REGION,
 		"DUCKDUCKGO_SAFESEARCH": locale.EnvDesc_DUCKDUCKGO_SAFESEARCH,
@@ -2896,6 +2971,10 @@ var criticalVariables = map[string]bool{
 	// scraper settings
 	"SCRAPER_PUBLIC_URL":  true,
 	"SCRAPER_PRIVATE_URL": true,
+
+	// browser session settings
+	"BROWSER_URL":          true,
+	"BROWSER_MAX_SESSIONS": true,
 
 	// oauth settings
 	"OAUTH_GOOGLE_CLIENT_ID":     true,

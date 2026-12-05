@@ -1,4 +1,5 @@
 import type {
+    BrowserSocketCassette,
     Cassette,
     CassetteFrame,
     GraphQLCassetteEntry,
@@ -66,6 +67,7 @@ interface StreamState {
 }
 
 export class MockWorld {
+    readonly browserSocketMessages: Array<Record<string, unknown>> = [];
     readonly unmatched: string[] = [];
     /**
      * Unmatched subscriptions are expected (a flow page opens ~15 and cassettes
@@ -101,6 +103,10 @@ export class MockWorld {
             waiters.push(resolve);
             this.flagWaiters.set(flag, waiters);
         });
+    }
+
+    matchBrowserSocket(pathname: string): BrowserSocketCassette | undefined {
+        return this.cassette.browserSockets?.[pathname];
     }
 
     matchGraphQL(operationName: string, variables?: Record<string, unknown>): GraphQLCassetteEntry | undefined {
@@ -171,6 +177,10 @@ export class MockWorld {
         this.flags.add(flag);
         this.flagWaiters.get(flag)?.forEach((resolve) => resolve());
         this.flagWaiters.delete(flag);
+    }
+
+    recordBrowserSocketMessage(message: Record<string, unknown>): void {
+        this.browserSocketMessages.push(message);
     }
 
     registerSocket(socket: MockSocket): void {

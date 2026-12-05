@@ -51,6 +51,8 @@ func RestoreModel(model tea.Model) BaseScreenModel {
 		return m
 	case *ScraperFormModel:
 		return m
+	case *BrowserFormModel:
+		return m
 	case *DockerFormModel:
 		return m
 	case *EmbedderFormModel:
@@ -118,6 +120,7 @@ const (
 	AIAgentsSettingsFormScreen ScreenID = "ai_agents_settings_form"
 	SearchEnginesFormScreen    ScreenID = "search_engines_form"
 	ScraperFormScreen          ScreenID = "scraper_form"
+	BrowserFormScreen          ScreenID = "browser_form"
 	DockerFormScreen           ScreenID = "docker_form"
 
 	// Management screens

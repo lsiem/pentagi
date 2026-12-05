@@ -239,6 +239,7 @@ Key conventions:
   reaches a real backend: the WebSocket is routed too, and the HTTP route is re-armed
   on every page the context opens, so a popup (the report tabs) is mocked like the
   page that opened it — Playwright does not inherit a page's routes into its popups.
+- **The Browser tab's socket is plain JSON, not graphql-ws.** A cassette serves it under `browserSockets`, keyed by the socket's path: `onOpen` is sent as soon as it connects (an object as a JSON text frame, a `Buffer` as a binary JPEG frame) and `replies` answer a client message by its `type`. Every message the page sends lands in `world.browserSocketMessages`, which is what a spec asserts a `take` or `release` on. A browser socket with no entry is reported unmatched and closed, like an unmatched HTTP call (see `specs/flows/browser.spec.ts`).
 - **Downloads are the one hole in that.** The browser performs an `<a download>`
   transfer outside the page, so no route — page- or context-scoped — is ever offered
   it: it goes to the `vite preview` proxy and out to whatever `VITE_API_URL` names. A

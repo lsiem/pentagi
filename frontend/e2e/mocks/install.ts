@@ -2,6 +2,7 @@ import type { BrowserContext, Route } from '@playwright/test';
 
 import type { MockWorld } from './world.ts';
 
+import { installBrowserWsMock } from './ws-browser.ts';
 import { installWsMock } from './ws-graphql.ts';
 
 const API_GLOB = '**/api/v1/**';
@@ -9,6 +10,7 @@ const GRAPHQL_PATH = '/api/v1/graphql';
 
 export const installMockRoutes = async (context: BrowserContext, world: MockWorld): Promise<void> => {
     await installWsMock(context, world);
+    await installBrowserWsMock(context, world);
 
     // Single catch-all over the whole API surface: anything without a cassette
     // entry fails fast (501 + recorded in world.unmatched, asserted at teardown)

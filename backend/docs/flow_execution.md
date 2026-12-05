@@ -44,6 +44,8 @@ This document describes the internal architecture and execution workflow of Flow
   
 - **Search Network Tools** - External information sources
   - `browser` - Web scraping with screenshot capture
+  - `web_session` - One persistent browser tab per flow, operated action by action (`open`, `read`, `click`, `type`, `press`, `select`, `scroll`, `back`) and watched live in the flow's Browser tab; offered only when `BROWSER_URL` is set
+  - `web_session_help` - Hands that tab to a human for a step the agent cannot do and waits for the answer; offered only when `BROWSER_URL` is set and `ASK_USER` is true
   - `web_search` - Unified web search. The agent supplies a `query` and an intent `mode`
     (`links`, `answer`, `research`, `exploit`); the orchestrator selects the underlying
     engine, retries transient failures, and falls back across providers automatically.
@@ -944,6 +946,26 @@ The browser tool provides advanced web interaction capabilities:
 - **IP Analysis** - Automatic detection of private vs public targets
 - **Scraper Selection** - Private scraper for internal IPs, public for external
 - **Security Isolation** - Web scraping isolated from main execution container
+
+### Interactive Browser Session (`web_session`)
+The `web_session` tool drives a headless Chromium of the `browser` service over the DevTools protocol (`backend/pkg/browser`). Every flow owns one session — a tab in a browser context of its own — that its assistant and the pentester, coder, installer, searcher, enricher, generator and refiner agents share, and that persists between their calls until the flow finishes or the session is evicted at `BROWSER_MAX_SESSIONS`.
+
+**Actions and results**:
+- Each action runs and the page is read back in the same turn of control, so the agent always receives the page its own action produced: the URL, the title, the visible interactive elements numbered `[1]`, `[2]`, … and the page text. A number is valid only for the latest result; an outdated one is refused with a request to read the page again.
+- `open` accepts only `http` and `https` URLs. A click or key press that starts a navigation returns once the new page has loaded.
+- Every action that changes the page stores a screenshot in the flow's screenshot list; the value of a password field never reaches the agent.
+
+**Human control**:
+- The Browser tab streams the page over `/api/v1/flows/{id}/browser/ws`. A user with edit rights on the flow can take control at any time; while a human holds it, an agent's `web_session` call blocks until control is handed back, and its result then starts with a line saying that a human operated the browser.
+- Control returns to the agent when the user hands it back, or 60 seconds after the controlling user's last connection to the view closed.
+- Human input is never logged, traced or stored.
+
+**Waiting for help (`web_session_help`)**:
+1. The agent calls `web_session_help` with its reason; the reason is logged as an `ask` message and shown above the live page.
+2. The flow (or the assistant that asked) is set to `waiting` while the call blocks; the agent keeps its place in its chain, nothing is re-planned.
+3. A user takes control, solves the step and hands control back with an optional note, or answers by sending the flow or one of its assistants an input, which is consumed as the note instead of starting a new task.
+4. The call returns the note together with the current page, and the flow returns to `running`.
+5. If the flow is stopped meanwhile, the call returns, the request is withdrawn and the flow stays stopped.
 
 ## Advanced Agent Supervision
 

@@ -323,3 +323,57 @@ func TestController_GetApplyChangesConfig_DescribesAConfigPathChangeAndCallsItCr
 		})
 	}
 }
+
+func TestController_UpdateBrowserConfig_WritesTheServiceURLOnlyWhileEnabled(t *testing.T) {
+	for _, tc := range []struct {
+		label, mode, url, wantURL, wantMode string
+	}{
+		{"enabled without a url points at the compose service", "enabled", "", "ws://browser:9222", "enabled"},
+		{"enabled with a url keeps that url", "enabled", "ws://chrome.internal:9333", "ws://chrome.internal:9333", "enabled"},
+		{"disabled clears the url", "disabled", "ws://chrome.internal:9333", "", "disabled"},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			c, envPath := controllerOverExampleEnv(t)
+
+			cfg := c.GetBrowserConfig()
+			cfg.Mode = tc.mode
+			cfg.URL.Value = tc.url
+			cfg.Image.Value = "chromedp/headless-shell:131.0.6778.85"
+			cfg.MaxSessions.Value = "4"
+			require.NoError(t, c.UpdateBrowserConfig(cfg))
+			require.NoError(t, c.Commit())
+
+			saved := openController(t, envPath).GetBrowserConfig()
+			assert.Equal(t, tc.wantMode, saved.Mode)
+			assert.Equal(t, tc.wantURL, saved.URL.Value)
+			assert.Equal(t, "chromedp/headless-shell:131.0.6778.85", saved.Image.Value)
+			assert.Equal(t, "4", saved.MaxSessions.Value)
+		})
+	}
+}
+
+func TestController_ResetBrowserConfig_DiscardsUnsavedValues(t *testing.T) {
+	c, _ := controllerOverExampleEnv(t)
+	require.Equal(t, "enabled", c.GetBrowserConfig().Mode)
+
+	pending := c.GetBrowserConfig()
+	pending.Mode = "disabled"
+	pending.MaxSessions.Value = "2"
+	require.NoError(t, c.UpdateBrowserConfig(pending))
+
+	discarded := c.ResetBrowserConfig()
+	assert.Equal(t, "enabled", discarded.Mode)
+	assert.Equal(t, "ws://browser:9222", discarded.URL.Value)
+	assert.Equal(t, "10", discarded.MaxSessions.Value)
+}
+
+func TestController_BrowserVariablesAreDescribedAndCritical(t *testing.T) {
+	c, _ := controllerOverExampleEnv(t)
+
+	for _, name := range []string{"BROWSER_URL", "BROWSER_IMAGE", "BROWSER_MAX_SESSIONS"} {
+		assert.NotEqual(t, name, c.getVariableDescription(name), "%s has no description", name)
+	}
+	for _, name := range []string{"BROWSER_URL", "BROWSER_MAX_SESSIONS"} {
+		assert.True(t, c.isCriticalVariable(name), "changing %s does not restart the service", name)
+	}
+}

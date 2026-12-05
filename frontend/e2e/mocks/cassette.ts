@@ -1,4 +1,15 @@
+export interface BrowserSocketCassette {
+    onOpen: BrowserSocketMessage[];
+    /** Keyed by the `type` of the client message they answer. */
+    replies?: Record<string, BrowserSocketMessage[]>;
+}
+
+/** An object goes out as a JSON text frame, a Buffer as a binary frame. */
+export type BrowserSocketMessage = Buffer | Record<string, unknown>;
+
 export interface Cassette {
+    /** Keyed by the socket's pathname, e.g. `"/api/v1/flows/5/browser/ws"`. */
+    browserSockets?: Record<string, BrowserSocketCassette>;
     mutations?: Record<string, GraphQLCassetteEntry[]>;
     queries?: Record<string, GraphQLCassetteEntry[]>;
     /** Keyed as `"<METHOD> <pathname>"`, e.g. `"GET /api/v1/info"`. */
@@ -21,6 +32,7 @@ export interface CassetteFrame {
 export const entity = <T extends object>(typename: string, value: T): T => ({ __typename: typename, ...value });
 
 export const mergeCassettes = (base: Cassette, override: Cassette): Cassette => ({
+    browserSockets: { ...base.browserSockets, ...override.browserSockets },
     mutations: { ...base.mutations, ...override.mutations },
     queries: { ...base.queries, ...override.queries },
     rest: { ...base.rest, ...override.rest },

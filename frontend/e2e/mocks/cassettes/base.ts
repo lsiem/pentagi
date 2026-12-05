@@ -39,17 +39,17 @@ const versionInfo: ResultOf<typeof VersionInfoDocument> = {
     }),
 };
 
-const settings: ResultOf<typeof SettingsDocument> = {
+export const settingsData = ({ browserEnabled = false } = {}): ResultOf<typeof SettingsDocument> => ({
     settings: entity('Settings', {
         askUser: false,
         assistantUseAgents: false,
-        browserEnabled: false,
+        browserEnabled,
         debug: false,
         dockerInside: false,
         isDevelopMode: false,
         version: 'e2e',
     }),
-};
+});
 
 export const SIGNED_IN_USER_ID = '1';
 
@@ -65,7 +65,7 @@ export const baseQueries = (): NonNullable<Cassette['queries']> => ({
     flowTemplates: [{ data: flowTemplates }],
     providers: [{ data: providers }],
     resources: [{ data: resources }],
-    settings: [{ data: settings }],
+    settings: [{ data: settingsData() }],
     settingsUser: [{ data: settingsUser }],
     versionInfo: [{ data: versionInfo }],
 });

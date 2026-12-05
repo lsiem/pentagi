@@ -1824,6 +1824,33 @@ The scraper supports:
 	ToolsScraperDisabledHelp              = "Scraper is disabled. Web content extraction and analysis capabilities will not be available."
 )
 
+// Browser session screen strings
+const (
+	ToolsBrowserFormTitle       = "Browser Session Configuration"
+	ToolsBrowserFormDescription = "Configure the interactive browser agents operate and you can take over"
+	ToolsBrowserFormName        = "Browser Session"
+	ToolsBrowserFormOverview    = `A headless Chromium the agents drive through the web_session tool: they open pages, read them, type and click. Each flow gets its own browser context, shown live in the Browser tab of the flow, where you can take control, for example to solve a CAPTCHA or enter a one-time code, and hand it back.
+
+Modes:
+• Enabled - Run the browser container of the compose stack (recommended)
+• Disabled - Agents get no interactive browser and the Browser tab is hidden
+
+The DevTools port is reachable only inside the PentAGI network and is never published on the host: whoever reaches it controls the browser and every session in it.`
+
+	ToolsBrowserModeTitle       = "Browser Session Mode"
+	ToolsBrowserModeDesc        = "Select whether agents get an interactive browser"
+	ToolsBrowserEnabled         = "Enabled"
+	ToolsBrowserDisabled        = "Disabled"
+	ToolsBrowserURL             = "Browser Service URL"
+	ToolsBrowserURLDesc         = "DevTools WebSocket URL of the browser service. If empty, the browser container of the compose stack is used."
+	ToolsBrowserImage           = "Browser Image"
+	ToolsBrowserImageDesc       = "Docker image of the browser container in the compose stack"
+	ToolsBrowserMaxSessions     = "Max Sessions"
+	ToolsBrowserMaxSessionsDesc = "Maximum number of flows with an open browser session at once; the least recently used idle one is closed to make room"
+	ToolsBrowserEnabledHelp     = "Enabled mode connects PentAGI to the browser container at ws://browser:9222 unless you give another DevTools URL. The port stays inside the PentAGI network."
+	ToolsBrowserDisabledHelp    = "The interactive browser is disabled. Agents are not offered the web_session tool and flows show no Browser tab."
+)
+
 // Docker Environment screen strings
 const (
 	ToolsDockerFormTitle       = "Docker Environment Configuration"
@@ -2633,6 +2660,9 @@ const (
 	EnvDesc_LOCAL_SCRAPER_USERNAME                = "Local Scraper Username"
 	EnvDesc_LOCAL_SCRAPER_PASSWORD                = "Local Scraper Password"
 	EnvDesc_LOCAL_SCRAPER_MAX_CONCURRENT_SESSIONS = "Scraper Max Concurrent Sessions"
+	EnvDesc_BROWSER_URL                           = "Browser Session Service URL"
+	EnvDesc_BROWSER_IMAGE                         = "Browser Session Service Image"
+	EnvDesc_BROWSER_MAX_SESSIONS                  = "Browser Max Concurrent Sessions"
 
 	EnvDesc_DUCKDUCKGO_ENABLED    = "DuckDuckGo Search"
 	EnvDesc_DUCKDUCKGO_REGION     = "DuckDuckGo Region"

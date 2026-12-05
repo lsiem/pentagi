@@ -33,7 +33,7 @@ import type { Cassette } from '../cassette.ts';
 import { RECONNECTED_FLAG } from '../../helpers/reconnect.ts';
 import { entity, mergeCassettes } from '../cassette.ts';
 import { SIGNED_IN_USER_ID } from './base';
-import { baseQueries, baseRest } from './base.ts';
+import { baseQueries, baseRest, settingsData } from './base.ts';
 
 const T = '2026-01-15T11:30:00Z';
 
@@ -646,3 +646,36 @@ export const flowTabsCassette = (override: Cassette = {}): Cassette =>
         }),
         override,
     );
+
+export const BROWSER_HELP_REASON = 'CAPTCHA on login form';
+
+const browserState = (overrides: Record<string, unknown> = {}) => ({
+    active: true,
+    controllerId: null,
+    helpReason: BROWSER_HELP_REASON,
+    humanControl: false,
+    title: 'Sign in',
+    type: 'state',
+    url: 'https://e2e.invalid/login',
+    you: false,
+    ...overrides,
+});
+
+// An 8x5 JPEG, the shape of the frames the backend streams.
+const BROWSER_FRAME = Buffer.from(
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wAARCAAFAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDIooor1DgP/9k=',
+    'base64',
+);
+
+export const browserCassette = ({ browserEnabled = true } = {}): Cassette =>
+    flowsCassette({
+        browserSockets: {
+            '/api/v1/flows/5/browser/ws': {
+                onOpen: [browserState(), BROWSER_FRAME],
+                replies: {
+                    take: [browserState({ controllerId: Number(SIGNED_IN_USER_ID), humanControl: true, you: true })],
+                },
+            },
+        },
+        queries: { settings: [{ data: settingsData({ browserEnabled }) }] },
+    });

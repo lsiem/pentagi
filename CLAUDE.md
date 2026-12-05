@@ -123,7 +123,7 @@ The full stack runs at `https://localhost:8443`. Copy `.env.example` to `.env` a
 PENTAGI_TEST_DSN=postgres://… go test -p 1 -tags postgres ./pkg/database/... ./pkg/timezone/... ./migrations/
 ```
 
-The tier fails when its variable is unset. `-p 1` because each package migrates into its own schema of one database, while `pg_trgm` is installed once per database: a second package running beside the first fails with `operator class gin_trgm_ops does not exist`. Under a plain `go test ./...` the suites that need a live dependency skip themselves instead — `TEST_DATABASE_URL` for the statement-timeout suite, a reachable Docker daemon for `pkg/docker` — and `go test` without `-v` does not print skips, so a green run can mean they never ran.
+The tier fails when its variable is unset. `-p 1` because each package migrates into its own schema of one database, while `pg_trgm` is installed once per database: a second package running beside the first fails with `operator class gin_trgm_ops does not exist`. Under a plain `go test ./...` the suites that need a live dependency skip themselves instead — `TEST_DATABASE_URL` for the statement-timeout suite, a reachable Docker daemon for `pkg/docker`, `BROWSER_TEST_URL` (the DevTools address of a running Chromium) for the real-browser tests of `pkg/browser` and `pkg/tools` — and `go test` without `-v` does not print skips, so a green run can mean they never ran.
 
 **Frontend.** Vitest for units; Playwright for the rest, in three tiers chosen by `E2E_TIER`:
 
@@ -182,6 +182,7 @@ Where a test lives and what it is called decide whether anyone finds it again. E
 | `pkg/providers/` | LLM adapters. `provider/` holds the interface, the `ProviderType` constants and `AllProviderTypes`; `pconfig/` the per-agent model config; `openaicompat/` the shared OpenAI-shaped door; `embeddings/` a separate axis |
 | `pkg/tools/` | The agent tool-call layer: schemas (`registry.go`), dispatcher (`executor.go`), and the tools — terminal, code, browser, memory, knowledge, `web_search` over `searchers/` |
 | `pkg/docker/` | Docker SDK wrapper for the per-flow sandbox containers |
+| `pkg/browser/` | Per-flow interactive browser sessions over CDP behind `web_session`: who holds control, help requests, the session cap, the text snapshot the agent reads |
 | `pkg/csum/` | Chain summarization for LLM context management, over the `chainAST` in `pkg/cast/` |
 | `pkg/templates/` | Embedded agent prompts (`prompts/*.tmpl`) and the validator that checks a user-edited prompt still renders |
 | `pkg/graphiti/` | HTTP client for the Graphiti knowledge-graph service. It does not speak Neo4j |
@@ -197,7 +198,7 @@ Migrations are `backend/migrations/sql/*.sql`, **embedded into the binary** and 
 frontend/src/
 ├── main.tsx / app.tsx   # Entry point; Apollo and the context providers wrap the router tree
 ├── pages/               # Route components, one directory per route group (flows, settings, …)
-├── features/<domain>/   # Domain code: authentication, flows, knowledges, resources, templates
+├── features/<domain>/   # Domain code: authentication, flows (with its live browser/ tab), knowledges, resources, templates
 ├── providers/           # Context providers — where the queries and subscriptions live
 ├── components/ui/       # Design-system primitives (shadcn registry; about half wrap Radix)
 ├── components/shared/   # Composites used by more than one area or by the app shell
