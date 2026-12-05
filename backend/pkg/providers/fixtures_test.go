@@ -5,6 +5,7 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,9 +17,15 @@ import (
 
 	"pentagi/pkg/cast"
 	"pentagi/pkg/config"
+	"pentagi/pkg/database"
 	"pentagi/pkg/providers/pconfig"
 	"pentagi/pkg/providers/provider"
+	"pentagi/pkg/providers/tester/mock"
+	"pentagi/pkg/templates"
+	"pentagi/pkg/tools"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/vxcontrol/langchaingo/llms"
 )
 
@@ -35,6 +42,85 @@ func newFlowProvider() *flowProvider {
 				enabled: false,
 			}
 		},
+	}
+}
+
+// errPromptRecorded ends an entry once the system prompt it renders has been recorded.
+var errPromptRecorded = errors.New("prompt recorded")
+
+// recordingPrompter renders every template with the shipped prompts and records the one of type stop.
+type recordingPrompter struct {
+	templates.Prompter
+	stop     templates.PromptType
+	rendered string
+}
+
+func (p *recordingPrompter) RenderTemplate(promptType templates.PromptType, params any) (string, error) {
+	out, err := p.Prompter.RenderTemplate(promptType, params)
+	if err != nil || promptType != p.stop {
+		return out, err
+	}
+	p.rendered = out
+	return "", errPromptRecorded
+}
+
+// promptQuerier answers the reads the prompt-rendering entries make for a flow with one task, of the given
+// input, and no subtasks.
+type promptQuerier struct {
+	database.Querier
+	input string
+}
+
+func (q promptQuerier) GetFlowTasks(context.Context, int64) ([]database.Task, error) {
+	return []database.Task{{ID: 1, FlowID: 1, Title: "task", Input: q.input}}, nil
+}
+
+func (promptQuerier) GetFlowSubtasks(context.Context, int64) ([]database.Subtask, error) {
+	return nil, nil
+}
+
+func (q promptQuerier) GetTask(context.Context, int64) (database.Task, error) {
+	return database.Task{ID: 1, FlowID: 1, Title: "task", Input: q.input}, nil
+}
+
+func (promptQuerier) GetAssistantUseAgents(context.Context, int64) (bool, error) {
+	return true, nil
+}
+
+// webSessionOfferExecutor offers web_session and web_session_help as its fields say.
+type webSessionOfferExecutor struct {
+	tools.FlowToolsExecutor
+	session, help bool
+}
+
+func (e webSessionOfferExecutor) WebSessionOffer() (session, help bool) { return e.session, e.help }
+
+// assertWebSessionOffer runs entry once per offer of the executor and checks that the system prompt of type
+// stop names web_session and web_session_help exactly when they are offered.
+func assertWebSessionOffer(t *testing.T, stop templates.PromptType, entry func(fp *flowProvider) error) {
+	t.Helper()
+	for _, tt := range []struct {
+		name          string
+		session, help bool
+	}{
+		{"session and help", true, true},
+		{"session only", true, false},
+		{"neither", false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			prompter := &recordingPrompter{Prompter: templates.NewDefaultPrompter(), stop: stop}
+			fp := newFlowProvider()
+			fp.flowID = 1
+			fp.db = promptQuerier{input: "input"}
+			fp.prompter = prompter
+			fp.executor = webSessionOfferExecutor{session: tt.session, help: tt.help}
+			fp.Provider = mock.NewProvider(provider.ProviderOpenAI, "openai", "model")
+
+			require.ErrorIs(t, entry(fp), errPromptRecorded)
+			withoutHelp := strings.ReplaceAll(prompter.rendered, "web_session_help", "")
+			assert.Equal(t, tt.session, strings.Contains(withoutHelp, "web_session"), "web_session named")
+			assert.Equal(t, tt.help, strings.Contains(prompter.rendered, "web_session_help"), "web_session_help named")
+		})
 	}
 }
 

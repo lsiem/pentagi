@@ -3,13 +3,13 @@ package providers
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
 	"pentagi/pkg/providers/provider"
 	"pentagi/pkg/providers/tester/mock"
 	"pentagi/pkg/templates"
-	"pentagi/pkg/tools"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -107,31 +107,18 @@ func TestProvider_SetProvider_SwitchesOnlyWhenTheNameOrConfigurationChanges(t *t
 	}
 }
 
-type webSessionOfferExecutor struct {
-	tools.FlowToolsExecutor
-	session, help bool
+func TestProvider_GenerateSubtasks_OffersWebSessionOnlyWhenTheExecutorDoes(t *testing.T) {
+	assertWebSessionOffer(t, templates.PromptTypeGenerator, func(fp *flowProvider) error {
+		_, err := fp.GenerateSubtasks(t.Context(), 1)
+		return err
+	})
 }
 
-func (e webSessionOfferExecutor) WebSessionOffer() (session, help bool) { return e.session, e.help }
-
-func TestProvider_WebSessionOffered_FollowsTheExecutor(t *testing.T) {
-	for _, tt := range []struct {
-		name     string
-		executor tools.FlowToolsExecutor
-		session  bool
-		help     bool
-	}{
-		{"session and help", webSessionOfferExecutor{session: true, help: true}, true, true},
-		{"session only", webSessionOfferExecutor{session: true}, true, false},
-		{"neither", webSessionOfferExecutor{}, false, false},
-		{"no executor", nil, false, false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			fp := newFlowProvider()
-			fp.executor = tt.executor
-
-			assert.Equal(t, tt.session, fp.webSessionOffered())
-			assert.Equal(t, tt.help, fp.webSessionHelpOffered())
-		})
-	}
+func TestProvider_RefineSubtasks_OffersWebSessionOnlyWhenTheExecutorDoes(t *testing.T) {
+	assertWebSessionOffer(t, templates.PromptTypeRefiner, func(fp *flowProvider) error {
+		// An input past the refiner size limit skips the execution summary, which needs a message chain.
+		fp.db = promptQuerier{input: strings.Repeat("x", 100*1024)}
+		_, err := fp.RefineSubtasks(t.Context(), 1)
+		return err
+	})
 }
