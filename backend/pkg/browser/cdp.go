@@ -286,14 +286,14 @@ const describeElementsJS = `function() {
 		} else if (el.type === 'checkbox' || el.type === 'radio') {
 			value = el.checked ? 'checked' : '';
 		} else if (r === 'input' || r === 'textarea') {
-			value = el.value;
+			value = (el.value || '').slice(0, 1000);
 		}
 		return {
 			role: r,
 			name: name,
 			type: el.tagName === 'INPUT' ? (el.getAttribute('type') || 'text') : '',
 			value: value,
-			options: r === 'select' ? Array.from(el.options, o => clean(o.text)) : [],
+			options: r === 'select' ? Array.from(el.options).slice(0, 51).map(o => clean(o.text)) : [],
 		};
 	});
 }`
