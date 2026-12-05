@@ -107,6 +107,8 @@ type Session struct {
 
 	castMu     sync.Mutex
 	subs       atomic.Pointer[[]*subscriber]
+	frameMu    sync.Mutex // serialises the frame sends, so each frames channel has one sender
+	lastFrame  []byte     // Chromium sends a frame only when the page repaints
 	stopCast   func()
 	castCtx    context.Context
 	castCancel context.CancelFunc
@@ -369,14 +371,20 @@ func (s *Session) State() State {
 	return st
 }
 
-// Subscribe streams screencast frames and state changes, the current state first. Both channels
+// Subscribe streams screencast frames and state changes, the current state and the latest frame
+// first. Both channels
 // keep only the latest value for a slow reader and are never closed; after the session closes the
 // last state is inactive. The screencast runs while at least one subscription is open.
 func (s *Session) Subscribe() (frames <-chan []byte, states <-chan State, cancel func()) {
 	sub := &subscriber{frames: make(chan []byte, 1), states: make(chan State, 1)}
 
 	s.castMu.Lock()
+	s.frameMu.Lock()
 	s.setSubs(append(slices.Clone(s.loadSubs()), sub))
+	if s.lastFrame != nil {
+		offerLatest(sub.frames, s.lastFrame)
+	}
+	s.frameMu.Unlock()
 	s.mu.Lock()
 	closed := s.closed
 	s.mu.Unlock()
@@ -408,6 +416,9 @@ func (s *Session) unsubscribe(sub *subscriber) {
 	if len(rest) == 0 && s.stopCast != nil {
 		s.stopCast()
 		s.stopCast = nil
+		s.frameMu.Lock()
+		s.lastFrame = nil
+		s.frameMu.Unlock()
 	}
 }
 
@@ -520,6 +531,9 @@ func (s *Session) publish(notify bool) {
 }
 
 func (s *Session) fanOutFrame(frame []byte) {
+	s.frameMu.Lock()
+	defer s.frameMu.Unlock()
+	s.lastFrame = frame
 	for _, sub := range s.loadSubs() {
 		offerLatest(sub.frames, frame)
 	}

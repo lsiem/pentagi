@@ -556,6 +556,25 @@ func TestSession_Subscribe_DropsFramesForSlowReader(t *testing.T) {
 	}
 }
 
+func TestSession_Subscribe_OffersTheLatestFrameToALaterSubscriber(t *testing.T) {
+	s, page, _ := newTestSession(t)
+	_, _, cancelFirst := s.Subscribe()
+	defer cancelFirst()
+	page.pushFrame([]byte("login page"))
+
+	frames, _, cancel := s.Subscribe()
+	defer cancel()
+
+	select {
+	case f := <-frames:
+		if !bytes.Equal(f, []byte("login page")) {
+			t.Errorf("frame = %q, want the latest frame", f)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a viewer joining a static page got no frame within 2s")
+	}
+}
+
 func TestSession_Subscribe_RunsScreencastWhileSubscribed(t *testing.T) {
 	s, page, _ := newTestSession(t)
 
