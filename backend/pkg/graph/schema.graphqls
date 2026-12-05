@@ -202,6 +202,7 @@ type Settings {
   dockerInside: Boolean!
   isDevelopMode: Boolean!
   assistantUseAgents: Boolean!
+  browserEnabled: Boolean!
 }
 
 enum UpdateState {
@@ -285,8 +286,16 @@ type Flow {
   status: StatusType!
   terminals: [Terminal!]
   provider: Provider!
+  browser: FlowBrowser!
   createdAt: Time!
   updatedAt: Time!
+}
+
+type FlowBrowser {
+  active: Boolean!
+  humanControl: Boolean!
+  controllerId: ID
+  helpReason: String
 }
 
 type Task {

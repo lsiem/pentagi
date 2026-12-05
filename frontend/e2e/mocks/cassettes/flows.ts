@@ -56,6 +56,7 @@ export const makeFlow = (
     userId = SIGNED_IN_USER_ID,
 ): FlowFragmentFragment =>
     entity('Flow', {
+        browser: entity('FlowBrowser', { active: false, controllerId: null, helpReason: null, humanControl: false }),
         createdAt: T,
         id,
         provider: PROVIDER,

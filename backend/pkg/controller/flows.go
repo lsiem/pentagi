@@ -85,6 +85,10 @@ const flowFinishTimeout = 5 * time.Minute
 // after a stuck sandbox has spent the whole finish budget.
 const flowLeftoversTimeout = 30 * time.Second
 
+// browserChangeTimeout bounds publishing a browser state change. The change
+// comes from a session, not a request, so there is no caller context to inherit.
+const browserChangeTimeout = 10 * time.Second
+
 // flowEntry is one flow's slot in the registry. fc.mx guards its fields; op is
 // held across a lifecycle call and must never be taken while fc.mx is held.
 type flowEntry struct {
@@ -154,7 +158,7 @@ func NewFlowController(
 	subs subscriptions.SubscriptionsController,
 	browsers *browser.Manager,
 ) FlowController {
-	return &flowController{
+	fc := &flowController{
 		db:       db,
 		mx:       &sync.Mutex{},
 		cfg:      cfg,
@@ -173,6 +177,30 @@ func NewFlowController(
 		sc:       NewScreenshotController(db),
 		build:    buildFlowWorker,
 	}
+	if browsers != nil {
+		browsers.SetOnChange(fc.publishBrowserChange)
+	}
+
+	return fc
+}
+
+// publishBrowserChange republishes the flow so subscribers re-read its browser field.
+func (fc *flowController) publishBrowserChange(flowID int64) {
+	ctx, cancel := context.WithTimeout(context.Background(), browserChangeTimeout)
+	defer cancel()
+
+	logger := logrus.WithField("flow_id", flowID)
+	flow, err := fc.db.GetFlow(ctx, flowID)
+	if err != nil {
+		logger.WithError(err).Warn("failed to load the flow to publish its browser state")
+		return
+	}
+	containers, err := fc.db.GetFlowContainers(ctx, flowID)
+	if err != nil {
+		logger.WithError(err).Warn("failed to load the flow's containers to publish its browser state")
+		return
+	}
+	fc.subs.NewFlowPublisher(flow.UserID, flow.ID).FlowUpdated(ctx, flow, containers)
 }
 
 func (fc *flowController) register(flowID int64, worker FlowWorker) *flowEntry {

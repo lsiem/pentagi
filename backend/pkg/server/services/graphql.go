@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"pentagi/pkg/browser"
 	"pentagi/pkg/config"
 	"pentagi/pkg/controller"
 	"pentagi/pkg/database"
@@ -64,6 +65,7 @@ func NewGraphqlService(
 	replacer anonymizer.Replacer,
 	updates *update.Service,
 	timezones *timezone.Catalog,
+	browsers *browser.Manager,
 ) *GraphqlService {
 	srv := handler.New(graph.NewExecutableSchema(graph.Config{Resolvers: &graph.Resolver{
 		DB:              db,
@@ -78,6 +80,7 @@ func NewGraphqlService(
 		Replacer:        replacer,
 		Updates:         updates,
 		Timezones:       timezones,
+		Browser:         browsers,
 	}}))
 
 	component := "pentagi-gql"

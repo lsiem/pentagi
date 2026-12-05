@@ -41,6 +41,7 @@ type Config struct {
 }
 
 type ResolverRoot interface {
+	Flow() FlowResolver
 	Mutation() MutationResolver
 	Query() QueryResolver
 	Subscription() SubscriptionResolver
@@ -226,6 +227,7 @@ type ComplexityRoot struct {
 	}
 
 	Flow struct {
+		Browser   func(childComplexity int) int
 		CreatedAt func(childComplexity int) int
 		ID        func(childComplexity int) int
 		Provider  func(childComplexity int) int
@@ -239,6 +241,13 @@ type ComplexityRoot struct {
 	FlowAssistant struct {
 		Assistant func(childComplexity int) int
 		Flow      func(childComplexity int) int
+	}
+
+	FlowBrowser struct {
+		Active       func(childComplexity int) int
+		ControllerID func(childComplexity int) int
+		HelpReason   func(childComplexity int) int
+		HumanControl func(childComplexity int) int
 	}
 
 	FlowExecutionStats struct {
@@ -568,6 +577,7 @@ type ComplexityRoot struct {
 	Settings struct {
 		AskUser            func(childComplexity int) int
 		AssistantUseAgents func(childComplexity int) int
+		BrowserEnabled     func(childComplexity int) int
 		Debug              func(childComplexity int) int
 		DockerInside       func(childComplexity int) int
 		IsDevelopMode      func(childComplexity int) int
@@ -776,6 +786,9 @@ type ComplexityRoot struct {
 	}
 }
 
+type FlowResolver interface {
+	Browser(ctx context.Context, obj *model.Flow) (*model.FlowBrowser, error)
+}
 type MutationResolver interface {
 	CreateFlow(ctx context.Context, modelProvider string, input string, resourceIds []int64) (*model.Flow, error)
 	PutUserInput(ctx context.Context, flowID int64, input string, modelProvider *string, resourceIds []int64) (model.ResultType, error)
@@ -1763,6 +1776,13 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 
 		return e.complexity.DefaultProvidersConfig.Xai(childComplexity), true
 
+	case "Flow.browser":
+		if e.complexity.Flow.Browser == nil {
+			break
+		}
+
+		return e.complexity.Flow.Browser(childComplexity), true
+
 	case "Flow.createdAt":
 		if e.complexity.Flow.CreatedAt == nil {
 			break
@@ -1832,6 +1852,34 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 		}
 
 		return e.complexity.FlowAssistant.Flow(childComplexity), true
+
+	case "FlowBrowser.active":
+		if e.complexity.FlowBrowser.Active == nil {
+			break
+		}
+
+		return e.complexity.FlowBrowser.Active(childComplexity), true
+
+	case "FlowBrowser.controllerId":
+		if e.complexity.FlowBrowser.ControllerID == nil {
+			break
+		}
+
+		return e.complexity.FlowBrowser.ControllerID(childComplexity), true
+
+	case "FlowBrowser.helpReason":
+		if e.complexity.FlowBrowser.HelpReason == nil {
+			break
+		}
+
+		return e.complexity.FlowBrowser.HelpReason(childComplexity), true
+
+	case "FlowBrowser.humanControl":
+		if e.complexity.FlowBrowser.HumanControl == nil {
+			break
+		}
+
+		return e.complexity.FlowBrowser.HumanControl(childComplexity), true
 
 	case "FlowExecutionStats.flowId":
 		if e.complexity.FlowExecutionStats.FlowID == nil {
@@ -3826,6 +3874,13 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 		}
 
 		return e.complexity.Settings.AssistantUseAgents(childComplexity), true
+
+	case "Settings.browserEnabled":
+		if e.complexity.Settings.BrowserEnabled == nil {
+			break
+		}
+
+		return e.complexity.Settings.BrowserEnabled(childComplexity), true
 
 	case "Settings.debug":
 		if e.complexity.Settings.Debug == nil {
@@ -15273,6 +15328,60 @@ func (ec *executionContext) fieldContext_Flow_provider(_ context.Context, field 
 	return fc, nil
 }
 
+func (ec *executionContext) _Flow_browser(ctx context.Context, field graphql.CollectedField, obj *model.Flow) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Flow_browser(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Flow().Browser(rctx, obj)
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(*model.FlowBrowser)
+	fc.Result = res
+	return ec.marshalNFlowBrowser2ᚖpentagiᚋpkgᚋgraphᚋmodelᚐFlowBrowser(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Flow_browser(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Flow",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "active":
+				return ec.fieldContext_FlowBrowser_active(ctx, field)
+			case "humanControl":
+				return ec.fieldContext_FlowBrowser_humanControl(ctx, field)
+			case "controllerId":
+				return ec.fieldContext_FlowBrowser_controllerId(ctx, field)
+			case "helpReason":
+				return ec.fieldContext_FlowBrowser_helpReason(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type FlowBrowser", field.Name)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Flow_createdAt(ctx context.Context, field graphql.CollectedField, obj *model.Flow) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Flow_createdAt(ctx, field)
 	if err != nil {
@@ -15412,6 +15521,8 @@ func (ec *executionContext) fieldContext_FlowAssistant_flow(_ context.Context, f
 				return ec.fieldContext_Flow_terminals(ctx, field)
 			case "provider":
 				return ec.fieldContext_Flow_provider(ctx, field)
+			case "browser":
+				return ec.fieldContext_Flow_browser(ctx, field)
 			case "createdAt":
 				return ec.fieldContext_Flow_createdAt(ctx, field)
 			case "updatedAt":
@@ -15480,6 +15591,176 @@ func (ec *executionContext) fieldContext_FlowAssistant_assistant(_ context.Conte
 				return ec.fieldContext_Assistant_updatedAt(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Assistant", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _FlowBrowser_active(ctx context.Context, field graphql.CollectedField, obj *model.FlowBrowser) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_FlowBrowser_active(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Active, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(bool)
+	fc.Result = res
+	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_FlowBrowser_active(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "FlowBrowser",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _FlowBrowser_humanControl(ctx context.Context, field graphql.CollectedField, obj *model.FlowBrowser) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_FlowBrowser_humanControl(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.HumanControl, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(bool)
+	fc.Result = res
+	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_FlowBrowser_humanControl(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "FlowBrowser",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _FlowBrowser_controllerId(ctx context.Context, field graphql.CollectedField, obj *model.FlowBrowser) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_FlowBrowser_controllerId(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.ControllerID, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*int64)
+	fc.Result = res
+	return ec.marshalOID2ᚖint64(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_FlowBrowser_controllerId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "FlowBrowser",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _FlowBrowser_helpReason(ctx context.Context, field graphql.CollectedField, obj *model.FlowBrowser) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_FlowBrowser_helpReason(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.HelpReason, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*string)
+	fc.Result = res
+	return ec.marshalOString2ᚖstring(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_FlowBrowser_helpReason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "FlowBrowser",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
 		},
 	}
 	return fc, nil
@@ -19258,6 +19539,8 @@ func (ec *executionContext) fieldContext_Mutation_createFlow(ctx context.Context
 				return ec.fieldContext_Flow_terminals(ctx, field)
 			case "provider":
 				return ec.fieldContext_Flow_provider(ctx, field)
+			case "browser":
+				return ec.fieldContext_Flow_browser(ctx, field)
 			case "createdAt":
 				return ec.fieldContext_Flow_createdAt(ctx, field)
 			case "updatedAt":
@@ -24475,6 +24758,8 @@ func (ec *executionContext) fieldContext_Query_flows(_ context.Context, field gr
 				return ec.fieldContext_Flow_terminals(ctx, field)
 			case "provider":
 				return ec.fieldContext_Flow_provider(ctx, field)
+			case "browser":
+				return ec.fieldContext_Flow_browser(ctx, field)
 			case "createdAt":
 				return ec.fieldContext_Flow_createdAt(ctx, field)
 			case "updatedAt":
@@ -24537,6 +24822,8 @@ func (ec *executionContext) fieldContext_Query_flow(ctx context.Context, field g
 				return ec.fieldContext_Flow_terminals(ctx, field)
 			case "provider":
 				return ec.fieldContext_Flow_provider(ctx, field)
+			case "browser":
+				return ec.fieldContext_Flow_browser(ctx, field)
 			case "createdAt":
 				return ec.fieldContext_Flow_createdAt(ctx, field)
 			case "updatedAt":
@@ -26347,6 +26634,8 @@ func (ec *executionContext) fieldContext_Query_settings(_ context.Context, field
 				return ec.fieldContext_Settings_isDevelopMode(ctx, field)
 			case "assistantUseAgents":
 				return ec.fieldContext_Settings_assistantUseAgents(ctx, field)
+			case "browserEnabled":
+				return ec.fieldContext_Settings_browserEnabled(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Settings", field.Name)
 		},
@@ -28388,6 +28677,50 @@ func (ec *executionContext) fieldContext_Settings_assistantUseAgents(_ context.C
 	return fc, nil
 }
 
+func (ec *executionContext) _Settings_browserEnabled(ctx context.Context, field graphql.CollectedField, obj *model.Settings) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Settings_browserEnabled(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.BrowserEnabled, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(bool)
+	fc.Result = res
+	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Settings_browserEnabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Settings",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Subscription_flowCreated(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
 	fc, err := ec.fieldContext_Subscription_flowCreated(ctx, field)
 	if err != nil {
@@ -28453,6 +28786,8 @@ func (ec *executionContext) fieldContext_Subscription_flowCreated(_ context.Cont
 				return ec.fieldContext_Flow_terminals(ctx, field)
 			case "provider":
 				return ec.fieldContext_Flow_provider(ctx, field)
+			case "browser":
+				return ec.fieldContext_Flow_browser(ctx, field)
 			case "createdAt":
 				return ec.fieldContext_Flow_createdAt(ctx, field)
 			case "updatedAt":
@@ -28529,6 +28864,8 @@ func (ec *executionContext) fieldContext_Subscription_flowDeleted(_ context.Cont
 				return ec.fieldContext_Flow_terminals(ctx, field)
 			case "provider":
 				return ec.fieldContext_Flow_provider(ctx, field)
+			case "browser":
+				return ec.fieldContext_Flow_browser(ctx, field)
 			case "createdAt":
 				return ec.fieldContext_Flow_createdAt(ctx, field)
 			case "updatedAt":
@@ -28605,6 +28942,8 @@ func (ec *executionContext) fieldContext_Subscription_flowUpdated(_ context.Cont
 				return ec.fieldContext_Flow_terminals(ctx, field)
 			case "provider":
 				return ec.fieldContext_Flow_provider(ctx, field)
+			case "browser":
+				return ec.fieldContext_Flow_browser(ctx, field)
 			case "createdAt":
 				return ec.fieldContext_Flow_createdAt(ctx, field)
 			case "updatedAt":
@@ -40144,39 +40483,75 @@ func (ec *executionContext) _Flow(ctx context.Context, sel ast.SelectionSet, obj
 		case "id":
 			out.Values[i] = ec._Flow_id(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "userId":
 			out.Values[i] = ec._Flow_userId(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "title":
 			out.Values[i] = ec._Flow_title(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "status":
 			out.Values[i] = ec._Flow_status(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "terminals":
 			out.Values[i] = ec._Flow_terminals(ctx, field, obj)
 		case "provider":
 			out.Values[i] = ec._Flow_provider(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "browser":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Flow_browser(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "createdAt":
 			out.Values[i] = ec._Flow_createdAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "updatedAt":
 			out.Values[i] = ec._Flow_updatedAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
@@ -40222,6 +40597,54 @@ func (ec *executionContext) _FlowAssistant(ctx context.Context, sel ast.Selectio
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var flowBrowserImplementors = []string{"FlowBrowser"}
+
+func (ec *executionContext) _FlowBrowser(ctx context.Context, sel ast.SelectionSet, obj *model.FlowBrowser) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, flowBrowserImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("FlowBrowser")
+		case "active":
+			out.Values[i] = ec._FlowBrowser_active(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "humanControl":
+			out.Values[i] = ec._FlowBrowser_humanControl(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "controllerId":
+			out.Values[i] = ec._FlowBrowser_controllerId(ctx, field, obj)
+		case "helpReason":
+			out.Values[i] = ec._FlowBrowser_helpReason(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -43094,6 +43517,11 @@ func (ec *executionContext) _Settings(ctx context.Context, sel ast.SelectionSet,
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "browserEnabled":
+			out.Values[i] = ec._Settings_browserEnabled(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -45196,6 +45624,20 @@ func (ec *executionContext) marshalNFlowAssistant2ᚖpentagiᚋpkgᚋgraphᚋmod
 		return graphql.Null
 	}
 	return ec._FlowAssistant(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNFlowBrowser2pentagiᚋpkgᚋgraphᚋmodelᚐFlowBrowser(ctx context.Context, sel ast.SelectionSet, v model.FlowBrowser) graphql.Marshaler {
+	return ec._FlowBrowser(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNFlowBrowser2ᚖpentagiᚋpkgᚋgraphᚋmodelᚐFlowBrowser(ctx context.Context, sel ast.SelectionSet, v *model.FlowBrowser) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._FlowBrowser(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNFlowExecutionStats2ᚕᚖpentagiᚋpkgᚋgraphᚋmodelᚐFlowExecutionStatsᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.FlowExecutionStats) graphql.Marshaler {

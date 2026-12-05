@@ -205,19 +205,27 @@ type DefaultProvidersConfig struct {
 }
 
 type Flow struct {
-	ID        int64       `json:"id"`
-	UserID    int64       `json:"userId"`
-	Title     string      `json:"title"`
-	Status    StatusType  `json:"status"`
-	Terminals []*Terminal `json:"terminals,omitempty"`
-	Provider  *Provider   `json:"provider"`
-	CreatedAt time.Time   `json:"createdAt"`
-	UpdatedAt time.Time   `json:"updatedAt"`
+	ID        int64        `json:"id"`
+	UserID    int64        `json:"userId"`
+	Title     string       `json:"title"`
+	Status    StatusType   `json:"status"`
+	Terminals []*Terminal  `json:"terminals,omitempty"`
+	Provider  *Provider    `json:"provider"`
+	Browser   *FlowBrowser `json:"browser"`
+	CreatedAt time.Time    `json:"createdAt"`
+	UpdatedAt time.Time    `json:"updatedAt"`
 }
 
 type FlowAssistant struct {
 	Flow      *Flow      `json:"flow"`
 	Assistant *Assistant `json:"assistant"`
+}
+
+type FlowBrowser struct {
+	Active       bool    `json:"active"`
+	HumanControl bool    `json:"humanControl"`
+	ControllerID *int64  `json:"controllerId,omitempty"`
+	HelpReason   *string `json:"helpReason,omitempty"`
 }
 
 type FlowExecutionStats struct {
@@ -484,6 +492,7 @@ type Settings struct {
 	DockerInside       bool   `json:"dockerInside"`
 	IsDevelopMode      bool   `json:"isDevelopMode"`
 	AssistantUseAgents bool   `json:"assistantUseAgents"`
+	BrowserEnabled     bool   `json:"browserEnabled"`
 }
 
 type Subscription struct {

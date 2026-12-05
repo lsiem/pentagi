@@ -323,6 +323,7 @@ export type SettingsFragmentFragment = {
     dockerInside: boolean;
     isDevelopMode: boolean;
     assistantUseAgents: boolean;
+    browserEnabled: boolean;
 };
 
 export type VersionInfoFragmentFragment = {
@@ -344,6 +345,7 @@ export type FlowFragmentFragment = {
     updatedAt: string;
     terminals: Array<TerminalFragmentFragment> | null;
     provider: ProviderFragmentFragment;
+    browser: { active: boolean; humanControl: boolean; controllerId: string | null; helpReason: string | null };
 };
 
 export type TerminalFragmentFragment = {
@@ -1463,6 +1465,7 @@ export const SettingsFragmentFragmentDoc = {
                     { kind: 'Field', name: { kind: 'Name', value: 'dockerInside' } },
                     { kind: 'Field', name: { kind: 'Name', value: 'isDevelopMode' } },
                     { kind: 'Field', name: { kind: 'Name', value: 'assistantUseAgents' } },
+                    { kind: 'Field', name: { kind: 'Name', value: 'browserEnabled' } },
                 ],
             },
         },
@@ -1556,6 +1559,19 @@ export const FlowFragmentFragmentDoc = {
                         selectionSet: {
                             kind: 'SelectionSet',
                             selections: [{ kind: 'FragmentSpread', name: { kind: 'Name', value: 'providerFragment' } }],
+                        },
+                    },
+                    {
+                        kind: 'Field',
+                        name: { kind: 'Name', value: 'browser' },
+                        selectionSet: {
+                            kind: 'SelectionSet',
+                            selections: [
+                                { kind: 'Field', name: { kind: 'Name', value: 'active' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'humanControl' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'controllerId' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'helpReason' } },
+                            ],
                         },
                     },
                     { kind: 'Field', name: { kind: 'Name', value: 'createdAt' } },
@@ -3509,6 +3525,19 @@ export const FlowsDocument = {
                             selections: [{ kind: 'FragmentSpread', name: { kind: 'Name', value: 'providerFragment' } }],
                         },
                     },
+                    {
+                        kind: 'Field',
+                        name: { kind: 'Name', value: 'browser' },
+                        selectionSet: {
+                            kind: 'SelectionSet',
+                            selections: [
+                                { kind: 'Field', name: { kind: 'Name', value: 'active' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'humanControl' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'controllerId' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'helpReason' } },
+                            ],
+                        },
+                    },
                     { kind: 'Field', name: { kind: 'Name', value: 'createdAt' } },
                     { kind: 'Field', name: { kind: 'Name', value: 'updatedAt' } },
                 ],
@@ -3585,6 +3614,7 @@ export const SettingsDocument = {
                     { kind: 'Field', name: { kind: 'Name', value: 'dockerInside' } },
                     { kind: 'Field', name: { kind: 'Name', value: 'isDevelopMode' } },
                     { kind: 'Field', name: { kind: 'Name', value: 'assistantUseAgents' } },
+                    { kind: 'Field', name: { kind: 'Name', value: 'browserEnabled' } },
                 ],
             },
         },
@@ -5378,6 +5408,19 @@ export const FlowDocument = {
                             selections: [{ kind: 'FragmentSpread', name: { kind: 'Name', value: 'providerFragment' } }],
                         },
                     },
+                    {
+                        kind: 'Field',
+                        name: { kind: 'Name', value: 'browser' },
+                        selectionSet: {
+                            kind: 'SelectionSet',
+                            selections: [
+                                { kind: 'Field', name: { kind: 'Name', value: 'active' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'humanControl' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'controllerId' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'helpReason' } },
+                            ],
+                        },
+                    },
                     { kind: 'Field', name: { kind: 'Name', value: 'createdAt' } },
                     { kind: 'Field', name: { kind: 'Name', value: 'updatedAt' } },
                 ],
@@ -5994,6 +6037,19 @@ export const FlowReportDocument = {
                         selectionSet: {
                             kind: 'SelectionSet',
                             selections: [{ kind: 'FragmentSpread', name: { kind: 'Name', value: 'providerFragment' } }],
+                        },
+                    },
+                    {
+                        kind: 'Field',
+                        name: { kind: 'Name', value: 'browser' },
+                        selectionSet: {
+                            kind: 'SelectionSet',
+                            selections: [
+                                { kind: 'Field', name: { kind: 'Name', value: 'active' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'humanControl' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'controllerId' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'helpReason' } },
+                            ],
                         },
                     },
                     { kind: 'Field', name: { kind: 'Name', value: 'createdAt' } },
@@ -7987,6 +8043,19 @@ export const CreateFlowDocument = {
                             selections: [{ kind: 'FragmentSpread', name: { kind: 'Name', value: 'providerFragment' } }],
                         },
                     },
+                    {
+                        kind: 'Field',
+                        name: { kind: 'Name', value: 'browser' },
+                        selectionSet: {
+                            kind: 'SelectionSet',
+                            selections: [
+                                { kind: 'Field', name: { kind: 'Name', value: 'active' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'humanControl' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'controllerId' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'helpReason' } },
+                            ],
+                        },
+                    },
                     { kind: 'Field', name: { kind: 'Name', value: 'createdAt' } },
                     { kind: 'Field', name: { kind: 'Name', value: 'updatedAt' } },
                 ],
@@ -8360,6 +8429,19 @@ export const CreateAssistantDocument = {
                         selectionSet: {
                             kind: 'SelectionSet',
                             selections: [{ kind: 'FragmentSpread', name: { kind: 'Name', value: 'providerFragment' } }],
+                        },
+                    },
+                    {
+                        kind: 'Field',
+                        name: { kind: 'Name', value: 'browser' },
+                        selectionSet: {
+                            kind: 'SelectionSet',
+                            selections: [
+                                { kind: 'Field', name: { kind: 'Name', value: 'active' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'humanControl' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'controllerId' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'helpReason' } },
+                            ],
                         },
                     },
                     { kind: 'Field', name: { kind: 'Name', value: 'createdAt' } },
@@ -11178,6 +11260,19 @@ export const FlowCreatedDocument = {
                             selections: [{ kind: 'FragmentSpread', name: { kind: 'Name', value: 'providerFragment' } }],
                         },
                     },
+                    {
+                        kind: 'Field',
+                        name: { kind: 'Name', value: 'browser' },
+                        selectionSet: {
+                            kind: 'SelectionSet',
+                            selections: [
+                                { kind: 'Field', name: { kind: 'Name', value: 'active' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'humanControl' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'controllerId' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'helpReason' } },
+                            ],
+                        },
+                    },
                     { kind: 'Field', name: { kind: 'Name', value: 'createdAt' } },
                     { kind: 'Field', name: { kind: 'Name', value: 'updatedAt' } },
                 ],
@@ -11261,6 +11356,19 @@ export const FlowDeletedDocument = {
                             selections: [{ kind: 'FragmentSpread', name: { kind: 'Name', value: 'providerFragment' } }],
                         },
                     },
+                    {
+                        kind: 'Field',
+                        name: { kind: 'Name', value: 'browser' },
+                        selectionSet: {
+                            kind: 'SelectionSet',
+                            selections: [
+                                { kind: 'Field', name: { kind: 'Name', value: 'active' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'humanControl' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'controllerId' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'helpReason' } },
+                            ],
+                        },
+                    },
                     { kind: 'Field', name: { kind: 'Name', value: 'createdAt' } },
                     { kind: 'Field', name: { kind: 'Name', value: 'updatedAt' } },
                 ],
@@ -11342,6 +11450,19 @@ export const FlowUpdatedDocument = {
                         selectionSet: {
                             kind: 'SelectionSet',
                             selections: [{ kind: 'FragmentSpread', name: { kind: 'Name', value: 'providerFragment' } }],
+                        },
+                    },
+                    {
+                        kind: 'Field',
+                        name: { kind: 'Name', value: 'browser' },
+                        selectionSet: {
+                            kind: 'SelectionSet',
+                            selections: [
+                                { kind: 'Field', name: { kind: 'Name', value: 'active' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'humanControl' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'controllerId' } },
+                                { kind: 'Field', name: { kind: 'Name', value: 'helpReason' } },
+                            ],
                         },
                     },
                     { kind: 'Field', name: { kind: 'Name', value: 'createdAt' } },

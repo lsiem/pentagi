@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"pentagi/pkg/browser"
 	"pentagi/pkg/config"
 	"pentagi/pkg/controller"
 	"pentagi/pkg/database"
@@ -33,4 +34,5 @@ type Resolver struct {
 	Replacer        anonymizer.Replacer
 	Updates         *update.Service
 	Timezones       *timezone.Catalog
+	Browser         *browser.Manager
 }

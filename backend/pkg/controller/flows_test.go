@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"pentagi/pkg/browser"
+	"pentagi/pkg/config"
 	"pentagi/pkg/database"
 	"pentagi/pkg/docker"
 	obs "pentagi/pkg/observability"
@@ -1392,4 +1394,28 @@ func TestFlows_StopFlow_KeepsBrowserSession(t *testing.T) {
 	require.NoError(t, fc.StopFlow(t.Context(), flowID))
 
 	assert.True(t, fc.browsers.State(flowID).Active, "a stopped flow keeps its page for the next input")
+}
+
+func TestFlows_OnBrowserChange_PublishesFlowUpdated(t *testing.T) {
+	const flowID = int64(5)
+
+	pub := &cascadeFakePublisher{}
+	browsers := browser.NewManager(fakeBrowserDriver{}, 10)
+	t.Cleanup(func() { browsers.Discard(flowID) })
+	NewFlowController(
+		&finishFakeQuerier{
+			flow:       database.Flow{ID: flowID, UserID: 3, Status: database.FlowStatusRunning},
+			containers: []database.Container{{ID: 11, FlowID: flowID}},
+		},
+		&config.Config{}, nil, nil, &cascadeFakeSubscriptions{pub: pub}, browsers,
+	)
+
+	_, err := browsers.Acquire(t.Context(), flowID)
+	require.NoError(t, err)
+
+	pub.mx.Lock()
+	defer pub.mx.Unlock()
+	require.Len(t, pub.flowUpdated, 1)
+	assert.Equal(t, flowID, pub.flowUpdated[0].ID)
+	assert.Equal(t, []database.Container{{ID: 11, FlowID: flowID}}, pub.flowTerms[0])
 }

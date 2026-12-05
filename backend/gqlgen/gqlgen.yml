@@ -64,3 +64,8 @@ models:
     model: pentagi/pkg/graph/model.AgentConfig
   AgentsConfigInput:
     model: pentagi/pkg/graph/model.AgentsConfig
+
+  Flow:
+    fields:
+      browser:
+        resolver: true

@@ -31,6 +31,13 @@ const flowPayload = (logs: string[]) => ({
     agentLogs: [],
     flow: {
         __typename: 'Flow',
+        browser: {
+            __typename: 'FlowBrowser',
+            active: false,
+            controllerId: null,
+            helpReason: null,
+            humanControl: false,
+        },
         createdAt: '2026-01-01T00:00:00Z',
         id: '1',
         provider: { __typename: 'Provider', name: 'mock', type: 'custom' },

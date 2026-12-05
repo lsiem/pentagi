@@ -7,6 +7,7 @@ fragment settingsFragment on Settings {
     dockerInside
     isDevelopMode
     assistantUseAgents
+    browserEnabled
 }
 
 fragment versionInfoFragment on VersionInfo {
@@ -29,6 +30,12 @@ fragment flowFragment on Flow {
     }
     provider {
         ...providerFragment
+    }
+    browser {
+        active
+        humanControl
+        controllerId
+        helpReason
     }
     createdAt
     updatedAt

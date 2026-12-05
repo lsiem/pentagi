@@ -31,6 +31,23 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// Browser is the resolver for the browser field.
+func (r *flowResolver) Browser(ctx context.Context, obj *model.Flow) (*model.FlowBrowser, error) {
+	state := r.Resolver.Browser.State(obj.ID)
+	fb := &model.FlowBrowser{
+		Active:       state.Active,
+		HumanControl: state.HumanControl,
+	}
+	if state.ControllerID != 0 {
+		fb.ControllerID = &state.ControllerID
+	}
+	if state.HelpReason != "" {
+		fb.HelpReason = &state.HelpReason
+	}
+
+	return fb, nil
+}
+
 // CreateFlow is the resolver for the createFlow field.
 func (r *mutationResolver) CreateFlow(ctx context.Context, modelProvider string, input string, resourceIds []int64) (*model.Flow, error) {
 	uid, _, err := validatePermission(ctx, "flows.create")
@@ -2101,6 +2118,7 @@ func (r *queryResolver) Settings(ctx context.Context) (*model.Settings, error) {
 		DockerInside:       r.Config.DockerInside,
 		IsDevelopMode:      version.IsDevelopMode(),
 		AssistantUseAgents: r.Config.AssistantUseAgents,
+		BrowserEnabled:     r.Browser.Enabled(),
 	}
 
 	return settings, nil
@@ -3111,6 +3129,9 @@ func (r *subscriptionResolver) KnowledgeDocumentDeleted(ctx context.Context) (<-
 	return sub.KnowledgeDocumentDeleted(ctx)
 }
 
+// Flow returns FlowResolver implementation.
+func (r *Resolver) Flow() FlowResolver { return &flowResolver{r} }
+
 // Mutation returns MutationResolver implementation.
 func (r *Resolver) Mutation() MutationResolver { return &mutationResolver{r} }
 
@@ -3120,6 +3141,7 @@ func (r *Resolver) Query() QueryResolver { return &queryResolver{r} }
 // Subscription returns SubscriptionResolver implementation.
 func (r *Resolver) Subscription() SubscriptionResolver { return &subscriptionResolver{r} }
 
+type flowResolver struct{ *Resolver }
 type mutationResolver struct{ *Resolver }
 type queryResolver struct{ *Resolver }
 type subscriptionResolver struct{ *Resolver }

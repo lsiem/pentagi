@@ -5,7 +5,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"testing"
+	"time"
 
+	"pentagi/pkg/browser"
 	"pentagi/pkg/database"
 )
 
@@ -154,4 +157,55 @@ func graphUserContext(uid uint64, perms ...string) context.Context {
 
 func strPtr(s string) *string {
 	return &s
+}
+
+type graphBrowserDriver struct{}
+
+func (graphBrowserDriver) NewPage(ctx context.Context) (browser.Page, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	return graphBrowserPage{}, nil
+}
+
+func (graphBrowserDriver) Close() error { return nil }
+
+type graphBrowserPage struct {
+	browser.Page
+}
+
+func (graphBrowserPage) Close() error { return nil }
+
+// graphBrowsers opens flowID's session, hands it to controllerID when non-zero, and leaves a help
+// request pending when helpReason is set.
+func graphBrowsers(t *testing.T, flowID, controllerID int64, helpReason string) *browser.Manager {
+	t.Helper()
+
+	browsers := browser.NewManager(graphBrowserDriver{}, 10)
+	t.Cleanup(func() { browsers.Discard(flowID) })
+	session, err := browsers.Acquire(t.Context(), flowID)
+	if err != nil {
+		t.Fatalf("Acquire() error = %v", err)
+	}
+	if controllerID != 0 {
+		if err := session.Take(controllerID, false); err != nil {
+			t.Fatalf("Take() error = %v", err)
+		}
+	}
+	if helpReason == "" {
+		return browsers
+	}
+
+	go func() { _, _ = session.RequestHelp(t.Context(), helpReason) }()
+	deadline := time.After(5 * time.Second)
+	for browsers.State(flowID).HelpReason == "" {
+		select {
+		case <-deadline:
+			t.Fatal("the help request never became pending")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+
+	return browsers
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"pentagi/pkg/browser"
 	"pentagi/pkg/config"
 	"pentagi/pkg/controller"
 	"pentagi/pkg/database"
@@ -587,6 +588,62 @@ func TestSchemaResolvers_SettingsProviders_ReadsTheThinkingBudgetRuleOnTheConfig
 				}
 			}
 			t.Fatal("glm-5 is missing from the GLM catalogue")
+		})
+	}
+}
+
+func TestSchemaResolvers_FlowBrowser_ReportsHelpAndController(t *testing.T) {
+	r := graphResolver(&graphDB{})
+	r.Browser = graphBrowsers(t, 5, 7, "CAPTCHA")
+
+	got, err := r.Flow().Browser(graphUserContext(1, "flows.view"), &model.Flow{ID: 5})
+	require.NoError(t, err)
+
+	assert.True(t, got.Active)
+	assert.True(t, got.HumanControl)
+	require.NotNil(t, got.ControllerID)
+	assert.Equal(t, int64(7), *got.ControllerID)
+	require.NotNil(t, got.HelpReason)
+	assert.Equal(t, "CAPTCHA", *got.HelpReason)
+}
+
+func TestSchemaResolvers_FlowBrowser_InactiveWithNilFieldsWhenNoSession(t *testing.T) {
+	r := graphResolver(&graphDB{})
+	r.Browser = graphBrowsers(t, 5, 7, "CAPTCHA")
+
+	got, err := r.Flow().Browser(graphUserContext(1, "flows.view"), &model.Flow{ID: 6})
+	require.NoError(t, err)
+
+	assert.Equal(t, &model.FlowBrowser{}, got)
+}
+
+func TestSchemaResolvers_FlowBrowser_InactiveWhenDisabled(t *testing.T) {
+	r := graphResolver(&graphDB{})
+
+	got, err := r.Flow().Browser(graphUserContext(1, "flows.view"), &model.Flow{ID: 5})
+	require.NoError(t, err)
+
+	assert.Equal(t, &model.FlowBrowser{}, got)
+}
+
+func TestSchemaResolvers_Settings_BrowserEnabledFollowsManager(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		browsers *browser.Manager
+		want     bool
+	}{
+		{name: "no manager", want: false},
+		{name: "a manager without a driver", browsers: browser.NewManager(nil, 10), want: false},
+		{name: "a manager with a driver", browsers: browser.NewManager(graphBrowserDriver{}, 10), want: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := graphResolver(&graphDB{})
+			r.Browser = tt.browsers
+
+			got, err := r.Query().Settings(graphUserContext(1, "settings.view"))
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, got.BrowserEnabled)
 		})
 	}
 }

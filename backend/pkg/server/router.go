@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"pentagi/pkg/browser"
 	"pentagi/pkg/config"
 	"pentagi/pkg/controller"
 	"pentagi/pkg/database"
@@ -121,6 +122,7 @@ func NewRouter(
 	subscriptions subscriptions.SubscriptionsController,
 	dockerClient docker.DockerClient,
 	updates *update.Service,
+	browsers *browser.Manager,
 ) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	if cfg.Debug {
@@ -229,7 +231,7 @@ func NewRouter(
 	anonymizerService := services.NewAnonymizerService(textReplacer)
 	graphqlService := services.NewGraphqlService(
 		db, cfg, baseURL, cfg.CorsOrigins, tokenCache, providers, controller, subscriptions, knowledgeStore, textReplacer,
-		updates, timezones,
+		updates, timezones, browsers,
 	)
 
 	router := newEngine(cfg.TrustedProxies)
