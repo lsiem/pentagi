@@ -139,13 +139,16 @@ type flowController struct {
 	subs     subscriptions.SubscriptionsController
 	browsers *browser.Manager
 	alc      AgentLogController
-	mlc      MsgLogController
-	aslc     AssistantLogController
-	slc      SearchLogController
-	tlc      TermLogController
-	vslc     VectorStoreLogController
-	tclc     ToolCallLogController
-	sc       ScreenshotController
+
+	browserMX      sync.Mutex
+	browserPending map[int64]bool // flows with a publish running; true when a change arrived meanwhile
+	mlc            MsgLogController
+	aslc           AssistantLogController
+	slc            SearchLogController
+	tlc            TermLogController
+	vslc           VectorStoreLogController
+	tclc           ToolCallLogController
+	sc             ScreenshotController
 
 	build func(ctx context.Context, flow database.Flow, fwc newFlowWorkerCtx, commit func() error) (FlowWorker, error)
 }
@@ -159,23 +162,24 @@ func NewFlowController(
 	browsers *browser.Manager,
 ) FlowController {
 	fc := &flowController{
-		db:       db,
-		mx:       &sync.Mutex{},
-		cfg:      cfg,
-		flows:    make(map[int64]*flowEntry),
-		docker:   docker,
-		provs:    provs,
-		subs:     subs,
-		browsers: browsers,
-		alc:      NewAgentLogController(db),
-		mlc:      NewMsgLogController(db),
-		aslc:     NewAssistantLogController(db),
-		slc:      NewSearchLogController(db),
-		tlc:      NewTermLogController(db),
-		vslc:     NewVectorStoreLogController(db),
-		tclc:     NewToolCallLogController(db),
-		sc:       NewScreenshotController(db),
-		build:    buildFlowWorker,
+		db:             db,
+		mx:             &sync.Mutex{},
+		cfg:            cfg,
+		flows:          make(map[int64]*flowEntry),
+		docker:         docker,
+		provs:          provs,
+		subs:           subs,
+		browsers:       browsers,
+		browserPending: make(map[int64]bool),
+		alc:            NewAgentLogController(db),
+		mlc:            NewMsgLogController(db),
+		aslc:           NewAssistantLogController(db),
+		slc:            NewSearchLogController(db),
+		tlc:            NewTermLogController(db),
+		vslc:           NewVectorStoreLogController(db),
+		tclc:           NewToolCallLogController(db),
+		sc:             NewScreenshotController(db),
+		build:          buildFlowWorker,
 	}
 	if browsers != nil {
 		browsers.SetOnChange(fc.publishBrowserChange)
@@ -184,12 +188,59 @@ func NewFlowController(
 	return fc
 }
 
-// publishBrowserChange republishes the flow so subscribers re-read its browser field.
+// flowUpdatePublisher republishes the flow row under the lock its status changes take, so a read
+// of the row that an UPDATE overtakes is never published after it.
+type flowUpdatePublisher interface {
+	publishFlowUpdated(ctx context.Context) error
+}
+
+// publishBrowserChange republishes the flow so subscribers re-read its browser field. It runs off
+// the session's goroutine, which a slow subscriber would otherwise hold, and coalesces the changes
+// that arrive while a publish runs into one more: each publish reads the state when it runs.
 func (fc *flowController) publishBrowserChange(flowID int64) {
+	fc.browserMX.Lock()
+	defer fc.browserMX.Unlock()
+	if _, running := fc.browserPending[flowID]; running {
+		fc.browserPending[flowID] = true
+		return
+	}
+	fc.browserPending[flowID] = false
+
+	go func() {
+		for {
+			fc.publishBrowserState(flowID)
+
+			fc.browserMX.Lock()
+			if !fc.browserPending[flowID] {
+				delete(fc.browserPending, flowID)
+				fc.browserMX.Unlock()
+				return
+			}
+			fc.browserPending[flowID] = false
+			fc.browserMX.Unlock()
+		}
+	}()
+}
+
+func (fc *flowController) publishBrowserState(flowID int64) {
 	ctx, cancel := context.WithTimeout(context.Background(), browserChangeTimeout)
 	defer cancel()
 
 	logger := logrus.WithField("flow_id", flowID)
+
+	fc.mx.Lock()
+	var worker FlowWorker
+	if entry, ok := fc.flows[flowID]; ok {
+		worker = entry.worker
+	}
+	fc.mx.Unlock()
+	if pub, ok := worker.(flowUpdatePublisher); ok {
+		if err := pub.publishFlowUpdated(ctx); err != nil {
+			logger.WithError(err).Warn("failed to publish the flow's browser state")
+		}
+		return
+	}
+
 	flow, err := fc.db.GetFlow(ctx, flowID)
 	if err != nil {
 		logger.WithError(err).Warn("failed to load the flow to publish its browser state")

@@ -1413,9 +1413,62 @@ func TestFlows_NewFlowController_PublishesFlowUpdatedOnBrowserChange(t *testing.
 	_, err := browsers.Acquire(t.Context(), flowID)
 	require.NoError(t, err)
 
+	require.Eventually(t, func() bool {
+		pub.mx.Lock()
+		defer pub.mx.Unlock()
+		return len(pub.flowUpdated) == 1
+	}, 5*time.Second, 5*time.Millisecond, "the browser change was not published")
 	pub.mx.Lock()
 	defer pub.mx.Unlock()
-	require.Len(t, pub.flowUpdated, 1)
 	assert.Equal(t, flowID, pub.flowUpdated[0].ID)
 	assert.Equal(t, []database.Container{{ID: 11, FlowID: flowID}}, pub.flowTerms[0])
+}
+
+func TestFlows_NewFlowController_PublishesBrowserChangesOffTheChangingGoroutine(t *testing.T) {
+	const flowID = int64(5)
+
+	pub := &blockingFlowPublisher{release: make(chan struct{})}
+	t.Cleanup(func() { close(pub.release) })
+	browsers := browser.NewManager(fakeBrowserDriver{}, 10)
+	t.Cleanup(func() { browsers.Discard(flowID) })
+	NewFlowController(
+		&finishFakeQuerier{flow: database.Flow{ID: flowID, UserID: 3, Status: database.FlowStatusRunning}},
+		&config.Config{}, nil, nil, &blockingFlowSubscriptions{pub: pub}, browsers,
+	)
+
+	acquired := make(chan error, 1)
+	go func() {
+		_, err := browsers.Acquire(context.Background(), flowID)
+		acquired <- err
+	}()
+
+	require.NoError(t, controllerReceive(t, acquired, "Acquire to return while a subscriber is slow"))
+}
+
+func TestFlows_NewFlowController_BrowserChangeNeverPublishesAStatusTheFlowLeft(t *testing.T) {
+	browsers := browser.NewManager(fakeBrowserDriver{}, 10)
+	t.Cleanup(func() { browsers.Discard(reservedFlowID) })
+	fw, q := newHelpFlowWorker(t, browsers)
+	q.mx.Lock()
+	q.readDelay = 300 * time.Millisecond
+	q.mx.Unlock()
+	pub := fw.flowCtx.Publisher.(*cascadeFakePublisher)
+	fc := NewFlowController(q, &config.Config{}, nil, nil, &cascadeFakeSubscriptions{pub: pub}, browsers)
+	fc.(*flowController).register(reservedFlowID, fw)
+
+	go func() { _, _ = browsers.Acquire(context.Background(), reservedFlowID) }()
+	time.Sleep(50 * time.Millisecond)
+	require.NoError(t, fw.SetStatus(t.Context(), database.FlowStatusRunning))
+
+	require.Eventually(t, func() bool {
+		pub.mx.Lock()
+		defer pub.mx.Unlock()
+		return len(pub.flowUpdated) == 2
+	}, 5*time.Second, 5*time.Millisecond, "both the browser change and the status were not published")
+	time.Sleep(400 * time.Millisecond)
+	pub.mx.Lock()
+	defer pub.mx.Unlock()
+	last := pub.flowUpdated[len(pub.flowUpdated)-1]
+	assert.Equal(t, database.FlowStatusRunning, last.Status,
+		"subscribers were left with the status the flow had before the agent resumed")
 }

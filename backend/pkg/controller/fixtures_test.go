@@ -163,6 +163,30 @@ func (s *cascadeFakeSubscriptions) NewFlowPublisher(int64, int64) subscriptions.
 	return s.pub
 }
 
+// blockingFlowPublisher stands in for a subscriber that does not read: FlowUpdated waits for release.
+type blockingFlowPublisher struct {
+	subscriptions.FlowPublisher
+
+	release chan struct{}
+}
+
+func (p *blockingFlowPublisher) FlowUpdated(ctx context.Context, _ database.Flow, _ []database.Container) {
+	select {
+	case <-p.release:
+	case <-ctx.Done():
+	}
+}
+
+type blockingFlowSubscriptions struct {
+	subscriptions.SubscriptionsController
+
+	pub *blockingFlowPublisher
+}
+
+func (s *blockingFlowSubscriptions) NewFlowPublisher(int64, int64) subscriptions.FlowPublisher {
+	return s.pub
+}
+
 // finishFakeQuerier fails its calls once the context is done, the way pgx does.
 type finishFakeQuerier struct {
 	database.Querier

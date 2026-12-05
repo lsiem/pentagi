@@ -87,6 +87,8 @@ type flowWorker struct {
 	docker    docker.DockerClient
 	browsers  *browser.Manager
 	logger    *logrus.Entry
+
+	pubMX sync.Mutex // orders SetStatus against publishFlowUpdated
 }
 
 type newFlowWorkerCtx struct {
@@ -590,6 +592,9 @@ func (fw *flowWorker) SetStatus(ctx context.Context, status database.FlowStatus)
 		return nil
 	}
 
+	fw.pubMX.Lock()
+	defer fw.pubMX.Unlock()
+
 	flow, err := fw.flowCtx.DB.UpdateFlowStatus(ctx, database.UpdateFlowStatusParams{
 		Status: status,
 		ID:     fw.flowCtx.FlowID,
@@ -603,6 +608,23 @@ func (fw *flowWorker) SetStatus(ctx context.Context, status database.FlowStatus)
 		return fmt.Errorf("failed to get flow %d containers: %w", fw.flowCtx.FlowID, err)
 	}
 
+	fw.flowCtx.Publisher.FlowUpdated(ctx, flow, containers)
+
+	return nil
+}
+
+func (fw *flowWorker) publishFlowUpdated(ctx context.Context) error {
+	fw.pubMX.Lock()
+	defer fw.pubMX.Unlock()
+
+	flow, err := fw.flowCtx.DB.GetFlow(ctx, fw.flowCtx.FlowID)
+	if err != nil {
+		return fmt.Errorf("failed to get flow %d: %w", fw.flowCtx.FlowID, err)
+	}
+	containers, err := fw.flowCtx.DB.GetFlowContainers(ctx, fw.flowCtx.FlowID)
+	if err != nil {
+		return fmt.Errorf("failed to get flow %d containers: %w", fw.flowCtx.FlowID, err)
+	}
 	fw.flowCtx.Publisher.FlowUpdated(ctx, flow, containers)
 
 	return nil
