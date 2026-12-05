@@ -793,10 +793,16 @@ These settings control the interactive browser service: a headless Chromium reac
 
 | Option             | Environment Variable   | Default Value | Description                                                                                         |
 | ------------------ | ---------------------- | ------------- | --------------------------------------------------------------------------------------------------- |
-| BrowserURL         | `BROWSER_URL`          | *(none)*      | CDP WebSocket URL of the browser service (`ws://browser:9222` in the compose stack); empty disables |
+| BrowserURL         | `BROWSER_URL`          | *(none)*      | CDP WebSocket URL of the browser service (`ws://browser:6000` in the compose stack); empty disables |
 | BrowserMaxSessions | `BROWSER_MAX_SESSIONS` | `10`          | Maximum number of flows with an open browser session; one more closes the least recently used idle  |
 
-`BROWSER_IMAGE` is read by `docker-compose.yml`, not by the server: it names the image of the `browser` service (default `chromedp/headless-shell:latest`). That service exposes its CDP port to `pentagi-network` only and publishes no port on the host, because whoever reaches the port controls every session in the browser.
+`BROWSER_IMAGE` is read by `docker-compose.yml`, not by the server: it names the image of the `browser` service (default `chromedp/headless-shell:159.0.8154.59@sha256:61b560cea3966a0a935563cc1c4a17b92541bde7b75901301aef75576644d496`, pinned by digest because this image renders hostile pages and holds every flow's login cookies). That service exposes its CDP port on `browser-network` only, a network it shares with the `pentagi` container alone, and publishes no port on the host, because whoever reaches the port controls every session in the browser.
+
+The CDP port has no authentication, so keep it out of reach of the flow sandboxes. With `DOCKER_NETWORK=host` a sandbox reaches every bridge network of the host, the browser's included, and so does a sandbox on any network the browser is attached to; the server logs a warning at startup for `host` and `browser-network`. A browser of your own behind `BROWSER_URL` needs the same isolation.
+
+The server connects to the browser when an agent first opens a page and reconnects after the service restarts, so the browser may start after the server; while it is unreachable, an agent's `web_session` action reports that it could not open a browser.
+
+The compose service runs the DevTools listener on ports 6000 and 6665, two ports Chromium refuses to load, so a page in the browser cannot read the endpoint's list of every flow's page through a link, a redirect or a frame. For a browser on any other port the server blocks the port of `BROWSER_URL` in every page, on any host, and refuses to open a loopback address; a target served on that same port is then unreachable from the browser.
 
 ## LLM Provider Settings
 

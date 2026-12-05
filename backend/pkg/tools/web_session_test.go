@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -506,12 +507,11 @@ func TestWebSession_Handle_SignsInThroughARealBrowser(t *testing.T) {
 		_, _ = fmt.Fprintf(w, `<!doctype html><title>Welcome</title><p>Signed in as %s</p>`,
 			html.EscapeString(r.URL.Query().Get("user")))
 	})
-	site := httptest.NewServer(mux)
-	t.Cleanup(site.Close)
+	site := newNonLoopbackServer(t, mux)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	driver, err := webbrowser.NewCDPDriver(ctx, wsURL)
+	driver, err := webbrowser.NewCDPDriver(wsURL)
 	if err != nil {
 		t.Fatalf("NewCDPDriver() error = %v", err)
 	}
@@ -553,4 +553,30 @@ func TestWebSession_Handle_SignsInThroughARealBrowser(t *testing.T) {
 	if !strings.Contains(result, "URL: "+site.URL+"/welcome?user=alice\n") {
 		t.Errorf("result page snapshot = %q, want the submitted form's URL", result)
 	}
+}
+
+// The tool refuses loopback URLs, so the site listens on an address the browser reaches otherwise.
+func newNonLoopbackServer(t *testing.T, handler http.Handler) *httptest.Server {
+	t.Helper()
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatalf("InterfaceAddrs() error = %v", err)
+	}
+	for _, addr := range addrs {
+		ipNet, ok := addr.(*net.IPNet)
+		if !ok || ipNet.IP.IsLoopback() || ipNet.IP.To4() == nil {
+			continue
+		}
+		ln, err := net.Listen("tcp", net.JoinHostPort(ipNet.IP.String(), "0"))
+		if err != nil {
+			continue
+		}
+		site := httptest.NewUnstartedServer(handler)
+		site.Listener = ln
+		site.Start()
+		t.Cleanup(site.Close)
+		return site
+	}
+	t.Skip("no non-loopback IPv4 address to serve the test site on")
+	return nil
 }

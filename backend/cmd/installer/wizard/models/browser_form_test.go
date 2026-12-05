@@ -55,9 +55,9 @@ func TestBrowserForm_HandleSave_WritesTheThreeVariables(t *testing.T) {
 	for _, tc := range []struct {
 		label, startURL, url, wantURL string
 	}{
-		{"an emptied url falls back to the compose service", "ws://browser:9222", "", "ws://browser:9222"},
-		{"a typed url is kept", "ws://browser:9222", "ws://chrome.internal:9333", "ws://chrome.internal:9333"},
-		{"a disabled service is enabled by selecting it", "", "", "ws://browser:9222"},
+		{"an emptied url falls back to the compose service", "ws://browser:6000", "", "ws://browser:6000"},
+		{"a typed url is kept", "ws://browser:6000", "ws://chrome.internal:9333", "ws://chrome.internal:9333"},
+		{"a disabled service is enabled by selecting it", "", "", "ws://browser:6000"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			form, c := browserFormOver(t, map[string]string{"BROWSER_URL": tc.startURL})
@@ -85,7 +85,7 @@ func TestBrowserForm_HandleSave_WritesTheThreeVariables(t *testing.T) {
 }
 
 func TestBrowserForm_HandleSave_DisablingClearsOnlyTheURL(t *testing.T) {
-	form, c := browserFormOver(t, map[string]string{"BROWSER_URL": "ws://browser:9222", "BROWSER_MAX_SESSIONS": "6"})
+	form, c := browserFormOver(t, map[string]string{"BROWSER_URL": "ws://browser:6000", "BROWSER_MAX_SESSIONS": "6"})
 	form.GetListHelper().SelectByValue(&form.modeList, "disabled")
 	form.BuildForm()
 

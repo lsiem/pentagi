@@ -230,14 +230,16 @@ func main() {
 	}
 	subscriptions := subscriptions.NewSubscriptionsController()
 
-	// An unreachable browser service disables the feature instead of failing the boot.
+	// The driver connects on the first page, so a browser service that starts after the server, or
+	// restarts, is used once it listens; an unreachable one fails the agent's action, not the boot.
 	var browserDriver browser.Driver
 	if cfg.BrowserURL != "" {
-		connectCtx, cancelConnect := context.WithTimeout(ctx, 30*time.Second)
-		driver, err := browser.NewCDPDriver(connectCtx, cfg.BrowserURL)
-		cancelConnect()
+		if warning := sandboxReachesBrowser(cfg.DockerNetwork); warning != "" {
+			logrus.Warn(warning)
+		}
+		driver, err := browser.NewCDPDriver(cfg.BrowserURL)
 		if err != nil {
-			logrus.WithError(err).Error("Browser service is unreachable, the interactive browser is disabled")
+			logrus.WithError(err).Error("BROWSER_URL is invalid, the interactive browser is disabled")
 		} else {
 			browserDriver = driver
 			defer func() {
@@ -300,4 +302,17 @@ func main() {
 	}
 
 	logrus.Info("Application shutdown completed successfully")
+}
+
+// sandboxReachesBrowser warns when flow sandboxes may reach the browser's DevTools port, which has
+// no authentication: from the host network every bridge network is reachable, and the compose
+// stack puts the browser on browser-network.
+func sandboxReachesBrowser(dockerNetwork string) string {
+	switch dockerNetwork {
+	case "host", "browser-network":
+		return "DOCKER_NETWORK=" + dockerNetwork + " lets flow sandboxes reach the browser service's " +
+			"unauthenticated DevTools port, and through it every flow's browser session"
+	default:
+		return ""
+	}
 }

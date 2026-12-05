@@ -328,7 +328,7 @@ func TestController_UpdateBrowserConfig_WritesTheServiceURLOnlyWhileEnabled(t *t
 	for _, tc := range []struct {
 		label, mode, url, wantURL, wantMode string
 	}{
-		{"enabled without a url points at the compose service", "enabled", "", "ws://browser:9222", "enabled"},
+		{"enabled without a url points at the compose service", "enabled", "", "ws://browser:6000", "enabled"},
 		{"enabled with a url keeps that url", "enabled", "ws://chrome.internal:9333", "ws://chrome.internal:9333", "enabled"},
 		{"disabled clears the url", "disabled", "ws://chrome.internal:9333", "", "disabled"},
 	} {
@@ -363,7 +363,7 @@ func TestController_ResetBrowserConfig_DiscardsUnsavedValues(t *testing.T) {
 
 	discarded := c.ResetBrowserConfig()
 	assert.Equal(t, "enabled", discarded.Mode)
-	assert.Equal(t, "ws://browser:9222", discarded.URL.Value)
+	assert.Equal(t, "ws://browser:6000", discarded.URL.Value)
 	assert.Equal(t, "10", discarded.MaxSessions.Value)
 }
 

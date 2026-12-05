@@ -848,11 +848,11 @@ ASSISTANT_USE_AGENTS=false         # Default value for agent usage when creating
 
 ### Browser session
 An interactive headless Chromium the agents operate page by page through the `web_session` tool: they open a page, read its text and numbered elements, type, click and press keys. Each flow gets its own browser context, so flows share no cookies or storage, and its page is shown live in the flow's **Browser** tab.
-- `BROWSER_URL` - DevTools address of the browser service, `ws://browser:9222` for the `browser` container of `docker-compose.yml`; empty disables the feature: the agents get no `web_session` tool and the Browser tab is hidden
-- `BROWSER_IMAGE` - image of that container (default `chromedp/headless-shell:latest`)
+- `BROWSER_URL` - DevTools address of the browser service, `ws://browser:6000` for the `browser` container of `docker-compose.yml`; empty disables the feature: the agents get no `web_session` tool and the Browser tab is hidden
+- `BROWSER_IMAGE` - image of that container (default `chromedp/headless-shell:159.0.8154.59`, pinned by digest)
 - `BROWSER_MAX_SESSIONS` - how many flows may hold an open browser at once (default `10`); opening one more closes the least recently used session that no user holds and that does not wait for help
 
-The DevTools port is only exposed inside `pentagi-network` and never published on the host: whoever reaches it controls the browser and every flow's session in it, without any PentAGI login.
+The DevTools port is only exposed inside `browser-network`, which the browser shares with the `pentagi` container alone, and never published on the host: whoever reaches it controls the browser and every flow's session in it, without any PentAGI login. Do not attach the browser to a network the flow sandboxes use (`DOCKER_NETWORK`), and note that `DOCKER_NETWORK=host` lets a sandbox reach it.
 
 When the agent meets something it cannot pass alone, such as a CAPTCHA or a one-time code, it calls `web_session_help` (offered only while `ASK_USER` is enabled) and waits; the Browser tab shows its reason. A user with edit rights on the flow presses **Take control**, works in the live page with mouse and keyboard, and presses **Hand back to agent** with an optional note, which the agent receives together with a fresh reading of the page. A user can also take control without being asked; the agent's next browser action then waits until control is handed back, and its result says that a human operated the browser. Control returns to the agent on its own when the controlling user's connection has been gone for 60 seconds.
 

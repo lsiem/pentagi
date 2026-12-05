@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -84,6 +85,9 @@ func newCDPTestSite(t *testing.T) *httptest.Server {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = fmt.Fprint(w, `<!doctype html><title>Welcome</title><p>Signed in</p>`)
 	})
+	mux.HandleFunc("/to", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, r.URL.Query().Get("url"), http.StatusFound)
+	})
 	mux.HandleFunc("/trap", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = fmt.Fprint(w, cdpTestTrap)
@@ -99,9 +103,7 @@ func newCDPTestDriver(t *testing.T) Driver {
 	if wsURL == "" {
 		t.Skip("BROWSER_TEST_URL not set")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	driver, err := NewCDPDriver(ctx, wsURL)
+	driver, err := NewCDPDriver(wsURL)
 	if err != nil {
 		t.Fatalf("NewCDPDriver() error = %v", err)
 	}
@@ -157,6 +159,22 @@ func cdpAwaitTitle(t *testing.T, ctx context.Context, page Page, want string) {
 	}
 }
 
+func TestCDP_NewCDPDriver_ConnectsOnFirstPage(t *testing.T) {
+	driver, err := NewCDPDriver("ws://127.0.0.1:1")
+	if err != nil {
+		t.Fatalf("NewCDPDriver() error = %v, want the connection left to the first page", err)
+	}
+	t.Cleanup(func() { _ = driver.Close() })
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	_, err = driver.NewPage(ctx)
+
+	if err == nil || !strings.Contains(err.Error(), "failed to connect to the browser") {
+		t.Errorf("NewPage() error = %v, want the failed connection", err)
+	}
+}
+
 func TestCDP_NewPage_NavigatesAndListsElements(t *testing.T) {
 	site := newCDPTestSite(t)
 	page, ctx := newCDPTestPage(t, newCDPTestDriver(t))
@@ -197,6 +215,52 @@ func TestCDP_NewPage_NavigatesAndListsElements(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("Elements() =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestCDP_NewPage_BlocksTheBrowsersDebugEndpoint(t *testing.T) {
+	site := newCDPTestSite(t)
+	driver := newCDPTestDriver(t)
+	endpoint, err := url.Parse(os.Getenv("BROWSER_TEST_URL"))
+	if err != nil {
+		t.Fatalf("BROWSER_TEST_URL: %v", err)
+	}
+	list := "http://" + endpoint.Host + "/json/list"
+	localhost := "http://localhost:" + endpoint.Port() + "/json/list"
+
+	for _, target := range []string{list, localhost, site.URL + "/to?url=" + url.QueryEscape(list)} {
+		t.Run(target, func(t *testing.T) {
+			page, ctx := newCDPTestPage(t, driver)
+			_ = page.Navigate(ctx, target)
+
+			_, text, err := page.Elements(ctx)
+			if err != nil {
+				t.Fatalf("Elements() error = %v", err)
+			}
+			if strings.Contains(text, "webSocketDebuggerUrl") {
+				t.Errorf("the page read the browser's target list: %.200q", text)
+			}
+		})
+	}
+}
+
+func TestCDP_Navigations_CountsMainFrameDocuments(t *testing.T) {
+	site := newCDPTestSite(t)
+	page, ctx := newCDPTestPage(t, newCDPTestDriver(t))
+	if err := page.Navigate(ctx, site.URL+"/"); err != nil {
+		t.Fatalf("Navigate() error = %v", err)
+	}
+	before := page.Navigations()
+
+	if err := page.Navigate(ctx, site.URL+"/next"); err != nil {
+		t.Fatalf("Navigate() error = %v", err)
+	}
+	if err := page.Back(ctx); err != nil {
+		t.Fatalf("Back() error = %v", err)
+	}
+
+	if got := page.Navigations() - before; got != 2 {
+		t.Errorf("Navigations() grew by %d, want 2", got)
 	}
 }
 

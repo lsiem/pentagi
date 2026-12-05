@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,7 +16,9 @@ import (
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/dom"
 	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/input"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/target"
@@ -43,10 +46,11 @@ const (
 	navigationLoadTimeout = 15 * time.Second
 )
 
-// cdpDriver holds one connection to the browser service and reconnects when it drops, so a
-// restarted service serves the next page.
+// cdpDriver holds one connection to the browser service, opened by the first page and reopened
+// when it drops, so a service that starts late or restarts serves the next page.
 type cdpDriver struct {
-	wsURL string
+	wsURL     string
+	debugPort string
 
 	mu         sync.Mutex
 	closed     bool
@@ -54,14 +58,19 @@ type cdpDriver struct {
 	disconnect func()
 }
 
-// NewCDPDriver connects to the browser at wsURL: its DevTools websocket address, or the bare
-// http or ws address of its debugging port.
-func NewCDPDriver(ctx context.Context, wsURL string) (Driver, error) {
-	d := &cdpDriver{wsURL: wsURL}
-	if err := d.connect(ctx); err != nil {
-		return nil, err
+// NewCDPDriver returns a driver for the browser at wsURL: its DevTools websocket address, or the
+// bare http or ws address of its debugging port. It connects on the first page.
+func NewCDPDriver(wsURL string) (Driver, error) {
+	u, err := url.Parse(wsURL)
+	if err != nil || u.Host == "" {
+		return nil, fmt.Errorf("invalid browser URL %q", wsURL)
 	}
-	return d, nil
+	switch u.Scheme {
+	case "ws", "wss", "http", "https":
+	default:
+		return nil, fmt.Errorf("invalid browser URL %q: the scheme must be ws, wss, http or https", wsURL)
+	}
+	return &cdpDriver{wsURL: wsURL, debugPort: u.Port()}, nil
 }
 
 // connect binds the connection to a context of its own: chromedp ties a browser's lifetime to
@@ -95,8 +104,10 @@ func (d *cdpDriver) browser(ctx context.Context) (context.Context, error) {
 	if d.closed {
 		return nil, errors.New("browser driver closed")
 	}
-	if d.browserCtx.Err() != nil {
-		d.disconnect()
+	if d.browserCtx == nil || d.browserCtx.Err() != nil {
+		if d.disconnect != nil {
+			d.disconnect()
+		}
 		if err := d.connect(ctx); err != nil {
 			return nil, err
 		}
@@ -137,7 +148,23 @@ func (d *cdpDriver) NewPage(ctx context.Context) (Page, error) {
 		cancel()
 		return nil, err
 	}
+	if err := awaitOrCancel(ctx, cancel, func() error { return blockDebugPort(pageCtx, d.debugPort) }); err != nil {
+		return nil, fmt.Errorf("failed to open a browser page: %w", err)
+	}
 	return p, nil
+}
+
+// blockDebugPort fails every request of the page, its redirects and frames included, to the
+// browser's DevTools port on any host: the endpoint lists every flow's page, and the browser
+// reaches it on its own loopback and container address alike.
+func blockDebugPort(pageCtx context.Context, port string) error {
+	if port == "" {
+		return nil
+	}
+	_, err := chromedp.Call(pageCtx, fetch.Enable, fetch.EnableParams{
+		Patterns: []*fetch.RequestPattern{{URLPattern: "*://*:" + port + "/*", RequestStage: fetch.RequestStageRequest}},
+	})
+	return err
 }
 
 func (d *cdpDriver) Close() error {
@@ -147,7 +174,9 @@ func (d *cdpDriver) Close() error {
 		return nil
 	}
 	d.closed = true
-	d.disconnect()
+	if d.disconnect != nil {
+		d.disconnect()
+	}
 	return nil
 }
 
@@ -789,6 +818,14 @@ func (p *cdpPage) onEvent(ev any) {
 			_, _ = chromedp.Call(p.ctx, page.HandleJavaScriptDialog, page.HandleJavaScriptDialogParams{Accept: true})
 		}()
 		return
+	case *fetch.EventRequestPaused:
+		go func() {
+			_, _ = chromedp.Call(p.ctx, fetch.FailRequest, fetch.FailRequestParams{
+				RequestID:   ev.RequestID,
+				ErrorReason: network.ErrorReasonBlockedByClient,
+			})
+		}()
+		return
 	case *page.EventFrameNavigated:
 		if ev.Frame != nil && ev.Frame.ID == cdp.FrameID(p.targetID) {
 			p.navigations.Add(1)
@@ -807,7 +844,11 @@ func (p *cdpPage) onEvent(ev any) {
 	default:
 		return
 	}
-	if info == nil || info.Type != "page" || info.OpenerID != p.targetID || ValidateURL(info.URL) != nil {
+	if info == nil || info.Type != "page" || info.OpenerID != p.targetID {
+		return
+	}
+	// The page could navigate itself to the same URL, so only the scheme is checked here.
+	if _, err := parseWebURL(info.URL); err != nil {
 		return
 	}
 	if _, seen := p.popups.LoadOrStore(info.TargetID, struct{}{}); seen {

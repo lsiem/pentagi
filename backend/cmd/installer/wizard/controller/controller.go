@@ -26,7 +26,7 @@ const (
 	DefaultScraperBaseURL     = "https://scraper/"
 	DefaultScraperDomain      = "scraper"
 	DefaultScraperSchema      = "https"
-	DefaultBrowserURL         = "ws://browser:9222"
+	DefaultBrowserURL         = "ws://browser:6000"
 )
 
 type Controller interface {

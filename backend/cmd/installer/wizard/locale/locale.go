@@ -1847,7 +1847,7 @@ The DevTools port is reachable only inside the PentAGI network and is never publ
 	ToolsBrowserImageDesc       = "Docker image of the browser container in the compose stack"
 	ToolsBrowserMaxSessions     = "Max Sessions"
 	ToolsBrowserMaxSessionsDesc = "Maximum number of flows with an open browser session at once; the least recently used idle one is closed to make room"
-	ToolsBrowserEnabledHelp     = "Enabled mode connects PentAGI to the browser container at ws://browser:9222 unless you give another DevTools URL. The port stays inside the PentAGI network."
+	ToolsBrowserEnabledHelp     = "Enabled mode connects PentAGI to the browser container at ws://browser:6000 unless you give another DevTools URL. The port stays inside the network PentAGI shares with the browser alone."
 	ToolsBrowserDisabledHelp    = "The interactive browser is disabled. Agents are not offered the web_session tool and flows show no Browser tab."
 )
 

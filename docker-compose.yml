@@ -20,6 +20,9 @@ networks:
   langfuse-network:
     driver: bridge
     name: langfuse-network
+  browser-network:
+    driver: bridge
+    name: browser-network
 
 services:
   pentagi:
@@ -239,6 +242,7 @@ services:
       - pentagi-network
       - observability-network
       - langfuse-network
+      - browser-network
 
   pgvector:
     image: ${PGVECTOR_IMAGE:-vxcontrol/pgvector:latest}
@@ -313,16 +317,32 @@ services:
     shm_size: 2g
 
   browser:
-    image: ${BROWSER_IMAGE:-chromedp/headless-shell:latest}
+    image: ${BROWSER_IMAGE:-chromedp/headless-shell:159.0.8154.59@sha256:61b560cea3966a0a935563cc1c4a17b92541bde7b75901301aef75576644d496}
     restart: unless-stopped
     container_name: browser
     hostname: browser
+    # The DevTools endpoint has no authentication and lists every flow's page. Chromium refuses to
+    # load ports 6000 and 6665, so no page it renders can read the endpoint; its own network keeps
+    # flow sandboxes on pentagi-network away from it.
+    entrypoint:
+      - /bin/bash
+      - -c
+      - >-
+        socat TCP4-LISTEN:6000,fork TCP4:127.0.0.1:6665 &
+        exec /headless-shell/headless-shell --no-sandbox --use-gl=angle --use-angle=swiftshader
+        --remote-debugging-address=127.0.0.1 --remote-debugging-port=6665
     expose:
-      - 9222/tcp
+      - 6000/tcp
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/6665"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
     logging:
       options:
         max-size: 50m
         max-file: "7"
     networks:
-      - pentagi-network
+      - browser-network
     shm_size: 2g
