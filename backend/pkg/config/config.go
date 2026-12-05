@@ -96,6 +96,10 @@ type Config struct {
 	ScraperPublicURL  string `env:"SCRAPER_PUBLIC_URL"`
 	ScraperPrivateURL string `env:"SCRAPER_PRIVATE_URL"`
 
+	// === Browser Session Service ===
+	BrowserURL         string `env:"BROWSER_URL"`
+	BrowserMaxSessions int    `env:"BROWSER_MAX_SESSIONS" envDefault:"10"`
+
 	// === LLM Provider: OpenAI ===
 	OpenAIKey       string `env:"OPEN_AI_KEY"`
 	OpenAIServerURL string `env:"OPEN_AI_SERVER_URL" envDefault:"https://api.openai.com/v1"`

@@ -758,6 +758,16 @@ These settings control the web scraper service used for browsing websites and ta
 | ScraperPublicURL  | `SCRAPER_PUBLIC_URL`  | *(none)*      | Public URL for accessing the scraper service from clients |
 | ScraperPrivateURL | `SCRAPER_PRIVATE_URL` | *(none)*      | Private URL for internal scraper service access           |
 
+### Browser Session Service
+
+These settings control the interactive browser service: a headless Chromium reached over the Chrome DevTools Protocol. When `BROWSER_URL` is empty the feature is off: no browser session tool is offered to agents and the browser WebSocket route answers 404.
+
+| Option             | Environment Variable   | Default Value | Description                                                                                          |
+| ------------------ | ---------------------- | ------------- | ---------------------------------------------------------------------------------------------------- |
+| BrowserURL         | `BROWSER_URL`          | *(none)*      | CDP WebSocket URL of the browser service (`ws://browser:9222` in the compose stack); empty disables  |
+| BrowserMaxSessions | `BROWSER_MAX_SESSIONS` | `10`          | Maximum number of concurrent browser sessions                                                        |
+| *(compose only)*   | `BROWSER_IMAGE`        | `chromedp/headless-shell:latest` | Image of the `browser` compose service; its CDP port is exposed to the stack network only |
+
 ### Usage Details
 
 The scraper settings are extensively used in the tools executor to provide web browsing capabilities to AI agents:

@@ -124,6 +124,7 @@ func clearConfigEnv(t *testing.T) {
 		"SERVER_PORT", "SERVER_HOST", "SERVER_USE_SSL", "SERVER_SSL_KEY", "SERVER_SSL_CRT",
 		"STATIC_URL", "STATIC_DIR", "CORS_ORIGINS", "COOKIE_SIGNING_SALT",
 		"SCRAPER_PUBLIC_URL", "SCRAPER_PRIVATE_URL",
+		"BROWSER_URL", "BROWSER_MAX_SESSIONS",
 		"OPEN_AI_KEY", "OPEN_AI_SERVER_URL",
 		"ANTHROPIC_API_KEY", "ANTHROPIC_SERVER_URL",
 		"ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID", "ANTHROPIC_SERVICE_ACCOUNT_ID",
@@ -236,6 +237,24 @@ func TestConfig_NewConfig_FillsDefaultsForAnEmptyEnvironment(t *testing.T) {
 	assert.Equal(t, 100, config.MaxGeneralAgentToolCalls)
 	assert.Equal(t, 20, config.MaxLimitedAgentToolCalls)
 	assert.Equal(t, false, config.AgentPlanningStepEnabled)
+}
+
+func TestConfig_NewConfig_BrowserDefaults(t *testing.T) {
+	clearConfigEnv(t)
+	cfg, err := NewConfig()
+	require.NoError(t, err)
+	assert.Equal(t, "", cfg.BrowserURL)
+	assert.Equal(t, 10, cfg.BrowserMaxSessions)
+}
+
+func TestConfig_NewConfig_BrowserReadsTheEnvironment(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("BROWSER_URL", "ws://browser:9222")
+	t.Setenv("BROWSER_MAX_SESSIONS", "3")
+	cfg, err := NewConfig()
+	require.NoError(t, err)
+	assert.Equal(t, "ws://browser:9222", cfg.BrowserURL)
+	assert.Equal(t, 3, cfg.BrowserMaxSessions)
 }
 
 func TestConfig_NewConfig_ReadsTheEnvironment(t *testing.T) {

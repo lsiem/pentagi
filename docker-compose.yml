@@ -142,6 +142,8 @@ services:
       - TERMINAL_TOOL_TIMEOUT=${TERMINAL_TOOL_TIMEOUT:-}
       - SCRAPER_PUBLIC_URL=${SCRAPER_PUBLIC_URL:-}
       - SCRAPER_PRIVATE_URL=${SCRAPER_PRIVATE_URL:-}
+      - BROWSER_URL=${BROWSER_URL:-}
+      - BROWSER_MAX_SESSIONS=${BROWSER_MAX_SESSIONS:-10}
       - GRAPHITI_ENABLED=${GRAPHITI_ENABLED:-}
       - GRAPHITI_TIMEOUT=${GRAPHITI_TIMEOUT:-}
       - GRAPHITI_URL=${GRAPHITI_URL:-}
@@ -306,6 +308,21 @@ services:
         max-file: "7"
     volumes:
       - scraper-ssl:/usr/src/app/ssl
+    networks:
+      - pentagi-network
+    shm_size: 2g
+
+  browser:
+    image: ${BROWSER_IMAGE:-chromedp/headless-shell:latest}
+    restart: unless-stopped
+    container_name: browser
+    hostname: browser
+    expose:
+      - 9222/tcp
+    logging:
+      options:
+        max-size: 50m
+        max-file: "7"
     networks:
       - pentagi-network
     shm_size: 2g
