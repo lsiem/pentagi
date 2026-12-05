@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -41,6 +42,14 @@ type BrowserService struct {
 	db       *gorm.DB
 	browsers *browser.Manager
 	upgrader websocket.Upgrader
+
+	mu    sync.Mutex
+	conns map[browserConnKey]int
+}
+
+type browserConnKey struct {
+	flowID int64
+	userID int64
 }
 
 // NewBrowserService checks the origin of an upgrade the way the GraphQL WebSocket does: a page
@@ -50,6 +59,7 @@ func NewBrowserService(db *gorm.DB, browsers *browser.Manager, origins []string)
 	return &BrowserService{
 		db:       db,
 		browsers: browsers,
+		conns:    make(map[browserConnKey]int),
 		upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool {
 				return ov.validateOrigin(r.Header.Get("Origin"), r.Host)
@@ -135,6 +145,8 @@ func (s *BrowserService) ServeFlowBrowser(c *gin.Context) {
 		return
 	}
 
+	key := browserConnKey{flowID: int64(flowID), userID: int64(uid)}
+	s.openConn(key)
 	v := &browserViewer{
 		conn:     conn,
 		browsers: s.browsers,
@@ -145,6 +157,31 @@ func (s *BrowserService) ServeFlowBrowser(c *gin.Context) {
 		errs:     make(chan string, browserErrorBacklog),
 	}
 	v.run(c.Request.Context())
+
+	s.closeConn(key)
+}
+
+func (s *BrowserService) openConn(key browserConnKey) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.conns[key]++
+}
+
+// closeConn starts the grace period only when the user's last socket on the flow ends: closing
+// a watch-only tab must not hand control back while another tab is still driving. Disconnected
+// runs under the lock so a socket opening concurrently attaches, and calls Reconnected, after it.
+// The flow's current session is asked, not the socket's: the last socket may never have attached.
+func (s *BrowserService) closeConn(key browserConnKey) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.conns[key]--
+	if s.conns[key] > 0 {
+		return
+	}
+	delete(s.conns, key)
+	if session, ok := s.browsers.Get(key.flowID); ok {
+		session.Disconnected(key.userID)
+	}
 }
 
 // browserViewer is one socket. The writer goroutine owns every write to it; the reader turns
@@ -172,10 +209,6 @@ func (v *browserViewer) run(ctx context.Context) {
 	v.read(ctx)
 	cancel()
 	<-written
-
-	if s := v.session.Load(); s != nil {
-		s.Disconnected(v.userID)
-	}
 }
 
 // write follows the flow's session, polling while there is none, since a session appears
@@ -306,6 +339,9 @@ func (v *browserViewer) handle(ctx context.Context, msg browserClientMessage) er
 	case "release":
 		return s.Release(v.userID, msg.Note)
 	case "mouse":
+		if !validMouse(msg.Action, msg.Button) {
+			return errBrowserMalformed
+		}
 		ev := browser.MouseEvent{Action: msg.Action, Button: msg.Button, X: msg.X, Y: msg.Y}
 		run := s.Human
 		if msg.Action == "move" {
@@ -316,6 +352,9 @@ func (v *browserViewer) handle(ctx context.Context, msg browserClientMessage) er
 		ev := browser.WheelEvent{X: msg.X, Y: msg.Y, DeltaX: msg.DeltaX, DeltaY: msg.DeltaY}
 		return s.HumanMotion(ctx, v.userID, func(p browser.Page) error { return p.DispatchWheel(ctx, ev) })
 	case "key":
+		if msg.Action != "down" && msg.Action != "up" {
+			return errBrowserMalformed
+		}
 		ev := browser.KeyEvent{Action: msg.Action, Key: msg.Key, Code: msg.Code, Modifiers: msg.Modifiers}
 		run := s.Human
 		if msg.Action == "up" {
@@ -336,6 +375,22 @@ func (v *browserViewer) handle(ctx context.Context, msg browserClientMessage) er
 	default:
 		return errBrowserUnknownMessage
 	}
+}
+
+// validMouse lets a move carry no button, since the pointer moves with none pressed.
+func validMouse(action, button string) bool {
+	switch action {
+	case "move":
+		return button == "" || validMouseButton(button)
+	case "down", "up":
+		return validMouseButton(button)
+	default:
+		return false
+	}
+}
+
+func validMouseButton(button string) bool {
+	return button == "left" || button == "middle" || button == "right"
 }
 
 // reportError drops the message when the writer is that far behind, so the reader never waits

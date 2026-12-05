@@ -143,8 +143,10 @@ func sendBrowser(t *testing.T, conn *websocket.Conn, msg string) {
 	require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(msg)))
 }
 
+// takeControl waits for the socket to attach first: a take sent earlier is refused as inactive.
 func takeControl(t *testing.T, conn *websocket.Conn) {
 	t.Helper()
+	readBrowserState(t, conn, func(m browserMessage) bool { return m.Active })
 	sendBrowser(t, conn, `{"type":"take"}`)
 	readBrowserState(t, conn, func(m browserMessage) bool { return m.You })
 }
@@ -170,13 +172,24 @@ func TestBrowser_ServeFlowBrowser_Returns404WhenDisabled(t *testing.T) {
 }
 
 func TestBrowser_ServeFlowBrowser_Returns404ForUnknownFlow(t *testing.T) {
-	f := newEnabledBrowserFixture(t)
-	require.NoError(t, f.db.Exec("DELETE FROM flows").Error)
+	cases := []struct {
+		name  string
+		query string
+	}{
+		{"hard deleted", "DELETE FROM flows"},
+		{"soft deleted", "UPDATE flows SET deleted_at = CURRENT_TIMESTAMP"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newEnabledBrowserFixture(t)
+			require.NoError(t, f.db.Exec(tc.query).Error)
 
-	_, resp, err := f.dial(t, 1, browserAdminPrivs)
+			_, resp, err := f.dial(t, 1, browserAdminPrivs)
 
-	require.ErrorIs(t, err, websocket.ErrBadHandshake)
-	require.Equal(t, http.StatusNotFound, resp.StatusCode)
+			require.ErrorIs(t, err, websocket.ErrBadHandshake)
+			require.Equal(t, http.StatusNotFound, resp.StatusCode)
+		})
+	}
 }
 
 func TestBrowser_ServeFlowBrowser_Returns403ForForeignFlow(t *testing.T) {
@@ -320,6 +333,30 @@ func TestBrowser_ServeFlowBrowser_NavigateRefusesNonWebSchemes(t *testing.T) {
 	}
 }
 
+func TestBrowser_ServeFlowBrowser_RefusesMalformedInput(t *testing.T) {
+	for _, msg := range []string{
+		`{"type":"mouse","action":"click","x":1,"y":2,"button":"left"}`,
+		`{"type":"mouse","action":"","x":1,"y":2,"button":"left"}`,
+		`{"type":"mouse","action":"down","x":1,"y":2,"button":"back"}`,
+		`{"type":"mouse","action":"down","x":1,"y":2}`,
+		`{"type":"mouse","action":"move","x":1,"y":2,"button":"forward"}`,
+		`{"type":"key","action":"press","key":"a","code":"KeyA","modifiers":0}`,
+		`{"type":"key","action":"","key":"a","code":"KeyA","modifiers":0}`,
+	} {
+		t.Run(msg, func(t *testing.T) {
+			f := newEnabledBrowserFixture(t)
+			_, page := f.acquire(t)
+			conn := f.connect(t, 1, browserEditPrivs)
+			takeControl(t, conn)
+
+			sendBrowser(t, conn, msg)
+
+			require.Equal(t, "malformed message", readBrowserError(t, conn))
+			require.Equal(t, []string{"StartScreencast"}, page.Calls())
+		})
+	}
+}
+
 func TestBrowser_ServeFlowBrowser_ForwardsEachInputKind(t *testing.T) {
 	f := newEnabledBrowserFixture(t)
 	_, page := f.acquire(t)
@@ -410,13 +447,38 @@ func TestBrowser_ServeFlowBrowser_DisconnectStartsGrace(t *testing.T) {
 	require.GreaterOrEqual(t, time.Since(closed), 50*time.Millisecond)
 }
 
+func TestBrowser_ServeFlowBrowser_KeepsControlWhileTheUserHasAnotherSocket(t *testing.T) {
+	f := newEnabledBrowserFixture(t)
+	s, _ := f.acquire(t)
+	driving := f.connect(t, 1, browserEditPrivs)
+	takeControl(t, driving)
+	watching := f.connect(t, 1, browserEditPrivs)
+	readBrowserState(t, watching, func(m browserMessage) bool { return m.You })
+
+	require.NoError(t, watching.Close())
+	time.Sleep(300 * time.Millisecond)
+	require.True(t, s.State().HumanControl, "control returned while another socket of the user was open")
+
+	require.NoError(t, driving.Close())
+	deadline := time.After(2 * time.Second)
+	for s.State().HumanControl {
+		select {
+		case <-deadline:
+			t.Fatal("control did not return to the agent within 2s of the last socket closing")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
 func TestBrowser_ServeFlowBrowser_NeverLogsInput(t *testing.T) {
-	hook := test.NewGlobal()
+	hook := new(test.Hook)
+	hooks := logrus.StandardLogger().ReplaceHooks(logrus.LevelHooks{})
+	logrus.AddHook(hook)
 	level := logrus.GetLevel()
 	logrus.SetLevel(logrus.TraceLevel)
 	t.Cleanup(func() {
 		logrus.SetLevel(level)
-		logrus.StandardLogger().ReplaceHooks(logrus.LevelHooks{})
+		logrus.StandardLogger().ReplaceHooks(hooks)
 	})
 	f := newEnabledBrowserFixture(t)
 	f.acquire(t)
