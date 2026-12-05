@@ -35,7 +35,7 @@ func TestSnapshot_Render_PrintsNoneWithoutElements(t *testing.T) {
 
 func TestSnapshot_Render_TruncatesPageTextAtLimit(t *testing.T) {
 	els := []Element{{NodeID: 9, Role: "link", Name: "Home"}}
-	s := Render("u", "t", strings.Repeat("é", 20000), els)
+	s := Render("u", "t", strings.Repeat("€", 20000), els)
 	assert.LessOrEqual(t, len(s.Text), 32768)
 	assert.True(t, strings.HasSuffix(s.Text, "\n[truncated]"))
 	assert.Contains(t, s.Text, "## Interactive elements\n[1] link \"Home\"\n\n## Page\n")
