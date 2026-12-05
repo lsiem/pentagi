@@ -104,7 +104,6 @@ type browserMessage struct {
 	Message      string `json:"message"`
 }
 
-// readBrowser returns the next message, text or binary, failing the test after 2s.
 func readBrowser(t *testing.T, conn *websocket.Conn) (int, []byte) {
 	t.Helper()
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(2*time.Second)))

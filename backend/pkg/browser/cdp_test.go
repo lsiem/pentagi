@@ -35,9 +35,7 @@ const cdpTestForm = `<!doctype html>
 <script>document.getElementById('role').onchange = e => document.title = 'role ' + e.target.value</script>
 </body></html>`
 
-// cdpTestTrap detaches the element a page operation is working on and keeps the page busy past
-// the operation's deadline; afterwards only a remote object the driver did not release can keep
-// the element alive.
+// Detaches the element under operation and outlives the deadline: only an unreleased object keeps it.
 const cdpTestTrap = `<!doctype html><title>Trap</title>
 <button id="b">Trapped</button>
 <select id="s" aria-label="Choice"><option value="x">X</option></select>
@@ -222,7 +220,6 @@ func TestCDP_NewPage_IsolatesCookiesBetweenPages(t *testing.T) {
 	cdpAwaitTitle(t, ctx, second, "cookie none")
 }
 
-// cdpFormPage opens the test form and returns the page with its elements.
 func cdpFormPage(t *testing.T) (Page, context.Context, []Element) {
 	t.Helper()
 	site := newCDPTestSite(t)
@@ -305,8 +302,7 @@ func cdpLoginPage(t *testing.T) (Page, context.Context, []Element) {
 	return page, ctx, elements
 }
 
-// cdpAssertLanded reads the page at once, the screenshot first: it is what hangs when the input
-// returns before its navigation has loaded.
+// The screenshot goes first: it is what hangs when an input returns before its navigation loaded.
 func cdpAssertLanded(t *testing.T, ctx context.Context, page Page, inputStart time.Time) {
 	t.Helper()
 	if took := time.Since(inputStart); took > 10*time.Second {
@@ -504,12 +500,9 @@ func cdpTrapCollected(t *testing.T, ctx context.Context, page Page) bool {
 	return collected
 }
 
-// cdpTrapRounds repeats the trap because chromedp still sends a command on a done context about
-// half the time, so one round alone would let a leaking release pass.
+// chromedp still sends a command on a done context half the time: one round would let a leak pass.
 const cdpTrapRounds = 6
 
-// cdpAssertTrapReleased springs the trap page cdpTrapRounds times: op must run past its deadline,
-// and the element it was working on must be collectable afterwards.
 func cdpAssertTrapReleased(t *testing.T, ctx context.Context, page Page, site string, op func(ctx context.Context) error) {
 	t.Helper()
 	for round := range cdpTrapRounds {

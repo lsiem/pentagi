@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
 )
 
 type fakePage struct {
@@ -163,4 +166,93 @@ func (d *fakeDriver) Pages() []*fakePage {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return append([]*fakePage(nil), d.pages...)
+}
+
+const testGrace = 50 * time.Millisecond
+
+type doResult struct {
+	intervention Intervention
+	err          error
+}
+
+type helpResult struct {
+	note string
+	err  error
+}
+
+func newTestSession(t *testing.T) (*Session, *fakePage, *atomic.Int64) {
+	t.Helper()
+	page := &fakePage{}
+	var changes atomic.Int64
+	s := newSession(page, testGrace, func() { changes.Add(1) })
+	t.Cleanup(s.close)
+	return s, page, &changes
+}
+
+func startDo(ctx context.Context, s *Session, calls *atomic.Int64) <-chan doResult {
+	out := make(chan doResult, 1)
+	go func() {
+		intervention, err := s.Do(ctx, func(Page) error {
+			calls.Add(1)
+			return nil
+		})
+		out <- doResult{intervention, err}
+	}()
+	return out
+}
+
+func startHelp(ctx context.Context, s *Session, reason string) <-chan helpResult {
+	out := make(chan helpResult, 1)
+	go func() {
+		note, err := s.RequestHelp(ctx, reason)
+		out <- helpResult{note, err}
+	}()
+	return out
+}
+
+func awaitDo(t *testing.T, ch <-chan doResult) doResult {
+	t.Helper()
+	select {
+	case r := <-ch:
+		return r
+	case <-time.After(2 * time.Second):
+		t.Fatal("Do did not return within 2s")
+		return doResult{}
+	}
+}
+
+func awaitHelp(t *testing.T, ch <-chan helpResult) helpResult {
+	t.Helper()
+	select {
+	case r := <-ch:
+		return r
+	case <-time.After(2 * time.Second):
+		t.Fatal("RequestHelp did not return within 2s")
+		return helpResult{}
+	}
+}
+
+func assertStillBlocked[T any](t *testing.T, ch <-chan T, what string) {
+	t.Helper()
+	select {
+	case r := <-ch:
+		t.Fatalf("%s returned while it should block: %+v", what, r)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func waitForState(t *testing.T, s *Session, reason string, cond func(State) bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !cond(s.State()) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out after 2s waiting for %s; state %+v", reason, s.State())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func waitForHelpReason(t *testing.T, s *Session, reason string) {
+	t.Helper()
+	waitForState(t, s, "help reason "+reason, func(st State) bool { return st.HelpReason == reason })
 }

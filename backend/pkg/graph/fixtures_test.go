@@ -177,8 +177,6 @@ type graphBrowserPage struct {
 
 func (graphBrowserPage) Close() error { return nil }
 
-// graphBrowsers opens flowID's session, hands it to controllerID when non-zero, and leaves a help
-// request pending when helpReason is set.
 func graphBrowsers(t *testing.T, flowID, controllerID int64, helpReason string) *browser.Manager {
 	t.Helper()
 

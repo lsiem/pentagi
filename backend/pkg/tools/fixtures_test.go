@@ -936,8 +936,7 @@ func (m *browserScreenshotRecorder) PutScreenshot(ctx context.Context, name, url
 	return 1, m.err
 }
 
-// fakeBrowserPage serves the elements registered for its current URL and records every call but
-// Location and Elements, which each action makes.
+// fakeBrowserPage records every call but Location and Elements, which each action makes.
 type fakeBrowserPage struct {
 	mu       sync.Mutex
 	url      string
@@ -945,8 +944,7 @@ type fakeBrowserPage struct {
 	elements map[string][]webbrowser.Element
 	calls    []string
 	failWith error
-	// shotErr fails Screenshot alone.
-	shotErr error
+	shotErr  error
 }
 
 func (p *fakeBrowserPage) record(ctx context.Context, call string) error {
