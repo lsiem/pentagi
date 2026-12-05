@@ -63,6 +63,10 @@ type WebSessionAction struct {
 	Message string `json:"message" jsonschema:"required,title=Web session action message" jsonschema_description:"Engagement-log entry — a 1-2 short sentence running commentary describing what you are doing on the page and why. Written in the engagement language declared by your system prompt."`
 }
 
+type WebSessionHelp struct {
+	Message string `json:"message" jsonschema:"required,title=Help request" jsonschema_description:"What the operator must do in the browser and why you cannot do it yourself. It is shown to the operator and written to the engagement log, in the engagement language declared by your system prompt."`
+}
+
 type SubtaskInfo struct {
 	Title       string `json:"title" jsonschema:"required,title=Subtask title" jsonschema_description:"Engagement-log plan entry — short title of this subtask capturing its main goal as it appears in the engagement plan. Written in the engagement language declared by your system prompt."`
 	Description string `json:"description" jsonschema:"required,title=Subtask to complete" jsonschema_description:"Engagement-log plan entry — full description of this subtask (instructions, rules, requirements, success criteria) as it appears in the engagement plan. Written in the engagement language declared by your system prompt."`

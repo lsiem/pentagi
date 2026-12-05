@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"pentagi/pkg/browser"
 	"pentagi/pkg/config"
 	"pentagi/pkg/database"
 	"pentagi/pkg/docker"
@@ -687,4 +688,94 @@ func TestFlow_PutInput_SaysWhetherTheInputWasAccepted(t *testing.T) {
 		controllerReceive(t, taken, "the worker to take the input")
 		assert.NoError(t, err, "a slow worker is the ordinary case and has always been quiet")
 	})
+}
+
+func TestFlow_EnterWaiting_SetsWaitingAndRestoresRunning(t *testing.T) {
+	fw, q := startScriptedFlowWorker(t, &scriptedTasks{})
+
+	leave, err := fw.EnterWaiting(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []database.FlowStatus{database.FlowStatusWaiting}, q.recordedStatuses())
+
+	leave()
+
+	assert.Equal(t, []database.FlowStatus{database.FlowStatusWaiting, database.FlowStatusRunning}, q.recordedStatuses())
+}
+
+func TestFlow_EnterWaiting_LeaveDoesNotOverwriteStoppedFlow(t *testing.T) {
+	fw, q := startScriptedFlowWorker(t, &scriptedTasks{})
+
+	leave, err := fw.EnterWaiting(t.Context())
+	require.NoError(t, err)
+	fw.cancel()
+
+	leave()
+
+	assert.Equal(t, []database.FlowStatus{database.FlowStatusWaiting}, q.recordedStatuses(),
+		"a stopped flow was marked running by the help request it abandoned")
+}
+
+func newHelpFlowWorker(t *testing.T, browsers *browser.Manager) (*flowWorker, *createFakeQuerier) {
+	t.Helper()
+
+	q := &createFakeQuerier{flow: database.Flow{ID: reservedFlowID, Status: database.FlowStatusWaiting}}
+	pub := &cascadeFakePublisher{}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	flowCtx := &FlowContext{
+		DB:        q,
+		FlowID:    reservedFlowID,
+		Publisher: pub,
+		MsgLog:    NewFlowMsgLogWorker(q, reservedFlowID, pub),
+	}
+
+	return &flowWorker{
+		wg:       &sync.WaitGroup{},
+		ctx:      ctx,
+		cancel:   cancel,
+		input:    make(chan flowInput),
+		tc:       NewTaskController(flowCtx),
+		flowCtx:  flowCtx,
+		browsers: browsers,
+		logger:   logrus.WithField("flow_id", reservedFlowID),
+	}, q
+}
+
+func TestFlow_PutInput_ResolvesPendingHelpInsteadOfQueueing(t *testing.T) {
+	browsers := newTestBrowsers(t, reservedFlowID)
+	fw, q := newHelpFlowWorker(t, browsers)
+	answered := requestHelp(t, browsers, reservedFlowID)
+
+	callerCtx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	require.NoError(t, fw.PutInput(callerCtx, "use admin/admin", nil, nil),
+		"an input that answers a help request is not queued, so nothing waits for the worker to take it")
+
+	got := controllerReceive(t, answered, "the help request to be answered")
+	require.NoError(t, got.err)
+	assert.Equal(t, "use admin/admin", got.note)
+	var inputs []string
+	for _, msg := range q.recordedMessages() {
+		if msg.Type == database.MsglogTypeInput {
+			inputs = append(inputs, msg.Message)
+		}
+	}
+	assert.Equal(t, []string{"use admin/admin"}, inputs, "the answer is logged as the user's input")
+}
+
+func TestFlow_PutInput_QueuesWhenNoHelpPending(t *testing.T) {
+	fw, _ := newHelpFlowWorker(t, newTestBrowsers(t, reservedFlowID))
+
+	taken := make(chan string, 1)
+	go func() {
+		select {
+		case flin := <-fw.input:
+			flin.reply.deliver(nil)
+			taken <- flin.input
+		case <-time.After(5 * time.Second):
+		}
+	}()
+
+	require.NoError(t, fw.PutInput(t.Context(), "scan the host", nil, nil))
+	assert.Equal(t, "scan the host", controllerReceive(t, taken, "the worker to take the input"))
 }

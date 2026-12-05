@@ -17,6 +17,7 @@ import (
 
 const (
 	webSessionIntervened = "A human operated the browser since your last action."
+	webSessionHelped     = "A human operated the browser."
 
 	// Bounds one page operation, never the wait for a human to hand control back.
 	webSessionActionTimeout = 60 * time.Second
@@ -29,6 +30,7 @@ type webSession struct {
 	dataDir   string
 	bs        BrowserSessions
 	scp       ScreenshotProvider
+	gate      HelpGate
 
 	mu   sync.Mutex
 	refs map[int]int64 // replaced by every action, cleared by a failed one
@@ -39,6 +41,7 @@ func NewWebSessionTool(
 	dataDir string,
 	bs BrowserSessions,
 	scp ScreenshotProvider,
+	gate HelpGate,
 ) Tool {
 	return &webSession{
 		flowID:    flowID,
@@ -47,6 +50,7 @@ func NewWebSessionTool(
 		dataDir:   dataDir,
 		bs:        bs,
 		scp:       scp,
+		gate:      gate,
 	}
 }
 
@@ -60,7 +64,11 @@ func (w *webSession) Handle(ctx context.Context, name string, args json.RawMessa
 	if !w.IsAvailable() {
 		return "", errors.New("web_session is not available")
 	}
-	if name != WebSessionToolName {
+	switch name {
+	case WebSessionToolName:
+	case WebSessionHelpToolName:
+		return w.requestHelp(ctx, args)
+	default:
 		return "", fmt.Errorf("unknown tool: %s", name)
 	}
 
@@ -114,22 +122,101 @@ func elementStep(action WebSessionAction, nodeID int64) webSessionStep {
 	}
 }
 
-// run applies step, when there is one, and reads the page back in the same turn of control, so a
-// human cannot change the page between the action and the snapshot the agent receives.
-func (w *webSession) run(ctx context.Context, actionName string, step webSessionStep) (string, error) {
-	logger := logrus.WithContext(ctx).WithFields(enrichLogrusFields(w.flowID, w.taskID, w.subtaskID, logrus.Fields{
+// requestHelp holds the agent, with its owner marked waiting, until a human answers by releasing
+// control or by sending the flow or one of its assistants an input.
+func (w *webSession) requestHelp(ctx context.Context, args json.RawMessage) (string, error) {
+	if w.gate == nil {
+		return "", errors.New("web_session_help is not available")
+	}
+	var help WebSessionHelp
+	if err := json.Unmarshal(args, &help); err != nil {
+		return "", fmt.Errorf("failed to unmarshal web_session_help arguments: %w", err)
+	}
+	reason := strings.TrimSpace(help.Message)
+	if reason == "" {
+		return "", errors.New("web_session_help message is required")
+	}
+
+	logger := w.logger(ctx, "help")
+	session, result, err := w.acquire(ctx, logger)
+	if session == nil {
+		return result, err
+	}
+
+	leave, err := w.gate.EnterWaiting(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to mark the agent waiting for help: %w", err)
+	}
+	note, err := session.RequestHelp(ctx, reason)
+	leave()
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		return "", ctx.Err()
+	case errors.Is(err, webbrowser.ErrHelpPending):
+		return "another agent of this flow is already waiting for the operator; " +
+			"continue without the browser or call web_session_help again later", nil
+	default:
+		return fmt.Sprintf("the browser session ended before the operator answered (%v); "+
+			"the next web_session action starts a new browser with no page open", err), nil
+	}
+
+	var b strings.Builder
+	b.WriteString(webSessionHelped + "\n")
+	if note != "" {
+		b.WriteString("Note: " + note + "\n")
+	}
+	b.WriteString("\n")
+	_, page, err := w.perform(ctx, logger, session, "read", nil)
+	if err != nil {
+		return "", err
+	}
+	return b.String() + page, nil
+}
+
+func (w *webSession) logger(ctx context.Context, actionName string) *logrus.Entry {
+	return logrus.WithContext(ctx).WithFields(enrichLogrusFields(w.flowID, w.taskID, w.subtaskID, logrus.Fields{
 		"tool":   WebSessionToolName,
 		"action": actionName,
 	}))
+}
 
+// acquire returns the flow's session or, without one, the result to hand the agent.
+func (w *webSession) acquire(ctx context.Context, logger *logrus.Entry) (*webbrowser.Session, string, error) {
 	session, err := w.bs.Acquire(ctx, w.flowID)
-	if err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		logger.WithError(err).Warn("failed to open a browser session")
-		return fmt.Sprintf("web_session could not open a browser: %v", err), nil
+	if err == nil {
+		return session, "", nil
 	}
+	if ctx.Err() != nil {
+		return nil, "", ctx.Err()
+	}
+	logger.WithError(err).Warn("failed to open a browser session")
+	return nil, fmt.Sprintf("web_session could not open a browser: %v", err), nil
+}
+
+func (w *webSession) run(ctx context.Context, actionName string, step webSessionStep) (string, error) {
+	logger := w.logger(ctx, actionName)
+	session, result, err := w.acquire(ctx, logger)
+	if session == nil {
+		return result, err
+	}
+	intervention, result, err := w.perform(ctx, logger, session, actionName, step)
+	if err != nil {
+		return "", err
+	}
+	return interventionPrefix(intervention) + result, nil
+}
+
+// perform applies step, when there is one, and reads the page back in the same turn of control, so
+// a human cannot change the page between the action and the snapshot the agent receives. Its
+// result is the snapshot, or what went wrong, without the intervention prefix.
+func (w *webSession) perform(
+	ctx context.Context,
+	logger *logrus.Entry,
+	session *webbrowser.Session,
+	actionName string,
+	step webSessionStep,
+) (webbrowser.Intervention, string, error) {
 
 	var (
 		snapshot   webbrowser.Snapshot
@@ -167,11 +254,10 @@ func (w *webSession) run(ctx context.Context, actionName string, step webSession
 		return nil
 	})
 
-	prefix := interventionPrefix(intervention)
 	switch {
 	case err == nil:
 	case ctx.Err() != nil:
-		return "", ctx.Err()
+		return intervention, "", ctx.Err()
 	case pageLost(err):
 		w.setRefs(nil)
 		// A lost page is discarded so the next Acquire opens a new one. A closed session has
@@ -181,11 +267,11 @@ func (w *webSession) run(ctx context.Context, actionName string, step webSession
 			w.bs.Discard(w.flowID)
 		}
 		logger.WithError(err).Warn("browser session lost")
-		return prefix + fmt.Sprintf("the browser session was lost (%v); the next web_session action "+
+		return intervention, fmt.Sprintf("the browser session was lost (%v); the next web_session action "+
 			"starts a new browser with no page open", err), nil
 	default:
 		w.setRefs(nil)
-		return prefix + fmt.Sprintf("web_session %s failed: %v. Read the page again before acting on it.",
+		return intervention, fmt.Sprintf("web_session %s failed: %v. Read the page again before acting on it.",
 			actionName, err), nil
 	}
 
@@ -193,7 +279,7 @@ func (w *webSession) run(ctx context.Context, actionName string, step webSession
 	if screenshot != nil {
 		w.storeScreenshot(ctx, logger, screenshot, pageURL)
 	}
-	return prefix + snapshot.Text, nil
+	return intervention, snapshot.Text, nil
 }
 
 func (w *webSession) storeScreenshot(ctx context.Context, logger *logrus.Entry, png []byte, url string) {

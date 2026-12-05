@@ -1091,3 +1091,30 @@ func (s *recordingBrowserSessions) Discarded() []int64 {
 	defer s.mu.Unlock()
 	return slices.Clone(s.discarded)
 }
+
+// recordingHelpGate counts how often its owner entered and left the waiting status.
+type recordingHelpGate struct {
+	mu      sync.Mutex
+	entered int
+	left    int
+}
+
+func (g *recordingHelpGate) EnterWaiting(ctx context.Context) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.entered++
+	return func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		g.left++
+	}, nil
+}
+
+func (g *recordingHelpGate) counts() (entered, left int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.entered, g.left
+}

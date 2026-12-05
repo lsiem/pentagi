@@ -23,6 +23,7 @@ type webSessionRig struct {
 	page     *fakeBrowserPage
 	sessions *recordingBrowserSessions
 	scp      *browserScreenshotRecorder
+	gate     *recordingHelpGate
 	dataDir  string
 }
 
@@ -43,13 +44,15 @@ func newWebSessionRig(t *testing.T) *webSessionRig {
 	}
 	sessions := newRecordingBrowserSessions(page)
 	scp := &browserScreenshotRecorder{}
+	gate := &recordingHelpGate{}
 	dataDir := t.TempDir()
 	task, subtask := int64(3), int64(5)
 	return &webSessionRig{
-		tool:     NewWebSessionTool(webSessionFlowID, &task, &subtask, dataDir, sessions, scp),
+		tool:     NewWebSessionTool(webSessionFlowID, &task, &subtask, dataDir, sessions, scp, gate),
 		page:     page,
 		sessions: sessions,
 		scp:      scp,
+		gate:     gate,
 		dataDir:  dataDir,
 	}
 }
@@ -289,5 +292,111 @@ func TestWebSession_Handle_RejectsUnknownAction(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "unknown web_session action") {
 		t.Errorf("Handle error = %v, want it to name the unknown web_session action", err)
+	}
+}
+
+type webSessionOutcome struct {
+	result string
+	err    error
+}
+
+func (r *webSessionRig) askForHelp(ctx context.Context, message string) <-chan webSessionOutcome {
+	done := make(chan webSessionOutcome, 1)
+	go func() {
+		result, err := r.tool.Handle(ctx, WebSessionHelpToolName, mustJSON(map[string]any{"message": message}))
+		done <- webSessionOutcome{result, err}
+	}()
+	return done
+}
+
+func (r *webSessionRig) waitForHelpReason(t *testing.T, want string) {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	for r.sessions.State(webSessionFlowID).HelpReason != want {
+		select {
+		case <-deadline:
+			t.Fatalf("help reason = %q, want %q", r.sessions.State(webSessionFlowID).HelpReason, want)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
+func TestWebSession_HandleHelp_WaitsThenReturnsNoteAndSnapshot(t *testing.T) {
+	rig := newWebSessionRig(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	done := rig.askForHelp(ctx, "solve the captcha")
+
+	select {
+	case got := <-done:
+		t.Fatalf("Handle returned %q, %v before a human answered", got.result, got.err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	rig.waitForHelpReason(t, "solve the captcha")
+	if !rig.sessions.ResolveHelp(webSessionFlowID, "solved") {
+		t.Fatal("ResolveHelp() = false, want the pending request answered")
+	}
+
+	select {
+	case got := <-done:
+		if got.err != nil {
+			t.Fatalf("Handle error = %v", got.err)
+		}
+		lines := strings.Split(got.result, "\n")
+		if len(lines) < 4 {
+			t.Fatalf("result = %q, want the help lines and a snapshot", got.result)
+		}
+		if want := []string{"A human operated the browser.", "Note: solved", ""}; !slices.Equal(lines[:3], want) {
+			t.Errorf("result begins %q, want %q", lines[:3], want)
+		}
+		if !strings.HasPrefix(lines[3], "URL: ") {
+			t.Errorf("result line 4 = %q, want the snapshot to begin with the URL", lines[3])
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Handle did not return after the help request was answered")
+	}
+	if entered, left := rig.gate.counts(); entered != 1 || left != 1 {
+		t.Errorf("gate entered/left = %d/%d, want 1/1", entered, left)
+	}
+}
+
+func TestWebSession_HandleHelp_LeavesWaitingWhenContextCancelled(t *testing.T) {
+	rig := newWebSessionRig(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	done := rig.askForHelp(ctx, "solve the captcha")
+	rig.waitForHelpReason(t, "solve the captcha")
+	cancel()
+
+	select {
+	case got := <-done:
+		if !errors.Is(got.err, context.Canceled) {
+			t.Errorf("Handle error = %v, want context.Canceled", got.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Handle did not return after its context was cancelled")
+	}
+	if _, left := rig.gate.counts(); left != 1 {
+		t.Errorf("gate left = %d, want 1", left)
+	}
+	if reason := rig.sessions.State(webSessionFlowID).HelpReason; reason != "" {
+		t.Errorf("help reason = %q, want the request withdrawn", reason)
+	}
+}
+
+func TestWebSession_HandleHelp_RequiresMessage(t *testing.T) {
+	rig := newWebSessionRig(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+
+	_, err := rig.tool.Handle(ctx, WebSessionHelpToolName, json.RawMessage(`{"message":"  "}`))
+
+	if err == nil || !strings.Contains(err.Error(), "message is required") {
+		t.Errorf("Handle error = %v, want it to say the message is required", err)
+	}
+	if entered, _ := rig.gate.counts(); entered != 0 {
+		t.Errorf("gate entered = %d, want 0", entered)
 	}
 }

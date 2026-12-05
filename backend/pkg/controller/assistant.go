@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"pentagi/pkg/browser"
 	"pentagi/pkg/cast"
 	"pentagi/pkg/database"
 	"pentagi/pkg/graph/subscriptions"
@@ -56,6 +57,8 @@ type assistantWorker struct {
 	runWG   *sync.WaitGroup
 	input   chan assistantInput
 	logger  *logrus.Entry
+
+	browsers *browser.Manager
 
 	noteOwed atomic.Bool
 }
@@ -301,7 +304,9 @@ func buildAssistantWorker(
 			"trace_id":     observation.TraceID(),
 			"component":    "assistant",
 		}),
+		browsers: awc.browsers,
 	}
+	executor.SetHelpGate(aw)
 
 	aw.wg.Add(1)
 	go aw.worker()
@@ -473,7 +478,9 @@ func LoadAssistantWorker(
 			"trace_id":     observation.TraceID(),
 			"component":    "assistant",
 		}),
+		browsers: awc.browsers,
 	}
+	executor.SetHelpGate(aw)
 
 	isInterrupted := assistant.Status == database.AssistantStatusRunning
 
@@ -636,6 +643,23 @@ func (aw *assistantWorker) SetStatus(ctx context.Context, status database.Assist
 	return nil
 }
 
+// EnterWaiting marks the assistant waiting while its agent waits on a human; leaving restores
+// running unless the assistant or the agent's run was stopped meanwhile.
+func (aw *assistantWorker) EnterWaiting(ctx context.Context) (func(), error) {
+	if err := aw.SetStatus(ctx, database.AssistantStatusWaiting); err != nil {
+		return nil, err
+	}
+
+	return func() {
+		if aw.ctx.Err() != nil || ctx.Err() != nil {
+			return
+		}
+		if err := aw.SetStatus(ctx, database.AssistantStatusRunning); err != nil {
+			obs.LogErrorOrCancel(aw.logger, err, "failed to set the assistant running after a help request")
+		}
+	}, nil
+}
+
 func (aw *assistantWorker) PutInput(ctx context.Context, input string, useAgents bool, resources []database.UserResource) error {
 	ctx, span := obs.Observer.NewSpan(ctx, obs.SpanKindInternal, "controller.assistantWorker.PutInput")
 	defer span.End()
@@ -644,6 +668,13 @@ func (aw *assistantWorker) PutInput(ctx context.Context, input string, useAgents
 		if err := aw.fw.PutResources(ctx, resources); err != nil {
 			aw.logger.WithError(err).Warn("failed to copy resources before assistant input")
 		}
+	}
+
+	if aw.browsers.ResolveHelp(aw.flowID, input) {
+		if _, err := aw.aslw.PutFlowAssistantMsg(ctx, database.MsglogTypeInput, "", input); err != nil {
+			aw.logger.WithError(err).Warn("failed to log the input that answered a help request")
+		}
+		return nil
 	}
 
 	ain := assistantInput{input: input, useAgents: useAgents, reply: newInputReply()}

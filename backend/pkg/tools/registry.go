@@ -22,6 +22,7 @@ const (
 	MemoristResultToolName     = "memorist_result"
 	BrowserToolName            = "browser"
 	WebSessionToolName         = "web_session"
+	WebSessionHelpToolName     = "web_session_help"
 	GoogleToolName             = "google"
 	DuckDuckGoToolName         = "duckduckgo"
 	TavilyToolName             = "tavily"
@@ -135,6 +136,7 @@ var toolsTypeMapping = map[string]ToolType{
 	TerminalToolName:           EnvironmentToolType,
 	FileToolName:               EnvironmentToolType,
 	WebSessionToolName:         EnvironmentToolType,
+	WebSessionHelpToolName:     EnvironmentToolType,
 	GetFlowStatusToolName:      EnvironmentToolType,
 	StopFlowToolName:           EnvironmentToolType,
 	SubmitFlowInputToolName:    EnvironmentToolType,
@@ -152,6 +154,7 @@ var allowedSummarizingToolsResult = []string{
 	TerminalToolName,
 	BrowserToolName,
 	WebSessionToolName,
+	WebSessionHelpToolName,
 }
 
 // Results later subtasks recall from memory; losing the search agent's findings degrades them silently.
@@ -234,6 +237,13 @@ var registryDefinitions = map[string]llms.FunctionDefinition{
 			"If a human operated the browser since your last action, the result says so first. " +
 			"For reading a page once, the browser tool is cheaper.",
 		Parameters: reflector.Reflect(&WebSessionAction{}),
+	},
+	WebSessionHelpToolName: {
+		Name: WebSessionHelpToolName,
+		Description: "Asks a human operator to take over the web_session browser, for a step you cannot do yourself " +
+			"such as a CAPTCHA, a second factor or credentials you do not have. Waits until the operator answers, " +
+			"then returns their note and the current page as web_session does. Ask only after trying yourself.",
+		Parameters: reflector.Reflect(&WebSessionHelp{}),
 	},
 	GoogleToolName: {
 		Name: GoogleToolName,
@@ -485,7 +495,7 @@ func getMessageType(name string) database.MsglogType {
 		return database.MsglogTypeSearch
 	case AdviceToolName:
 		return database.MsglogTypeAdvice
-	case AskUserToolName:
+	case AskUserToolName, WebSessionHelpToolName:
 		return database.MsglogTypeAsk
 	case FinalyToolName:
 		return database.MsglogTypeDone
@@ -498,7 +508,7 @@ func getMessageResultFormat(name string) database.MsglogResultFormat {
 	switch name {
 	case TerminalToolName:
 		return database.MsglogResultFormatTerminal
-	case FileToolName, BrowserToolName, WebSessionToolName:
+	case FileToolName, BrowserToolName, WebSessionToolName, WebSessionHelpToolName:
 		return database.MsglogResultFormatPlain
 	default:
 		return database.MsglogResultFormatMarkdown

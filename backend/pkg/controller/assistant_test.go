@@ -17,6 +17,7 @@ import (
 	"pentagi/pkg/templates"
 	"pentagi/pkg/tools"
 
+	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -362,4 +363,33 @@ func TestAssistant_PutInput_RefusesAnInputWhoseAssistantIsFinishedMeanwhile(t *t
 	assert.ErrorIs(t, controllerReceive(t, answered, "the input to be answered"), context.Canceled,
 		"a caller whose assistant was finished is told it stopped instead of waiting for the chain")
 	require.NoError(t, controllerReceive(t, finished, "the assistant to finish"))
+}
+
+func TestAssistant_PutInput_ResolvesPendingHelpInsteadOfQueueing(t *testing.T) {
+	browsers := newTestBrowsers(t, reservedFlowID)
+	log := &lifecycleAssistantLog{}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	aw := &assistantWorker{
+		id:       3,
+		flowID:   reservedFlowID,
+		aslw:     log,
+		ctx:      ctx,
+		cancel:   cancel,
+		input:    make(chan assistantInput),
+		browsers: browsers,
+		logger:   logrus.WithField("assistant_id", 3),
+	}
+	answered := requestHelp(t, browsers, reservedFlowID)
+
+	callerCtx, cancelCaller := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancelCaller()
+	require.NoError(t, aw.PutInput(callerCtx, "use admin/admin", false, nil),
+		"an input that answers a help request is not queued, so nothing waits for the worker to take it")
+
+	got := controllerReceive(t, answered, "the help request to be answered")
+	require.NoError(t, got.err)
+	assert.Equal(t, "use admin/admin", got.note)
+	assert.Equal(t, []lifecycleNote{{msgType: database.MsglogTypeInput, msg: "use admin/admin"}}, log.recorded(),
+		"the answer is logged as the user's input")
 }

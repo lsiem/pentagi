@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"pentagi/pkg/browser"
 	"pentagi/pkg/config"
 	"pentagi/pkg/database"
 	"pentagi/pkg/docker"
@@ -804,4 +805,64 @@ func lifecycleAssistantCtx(q database.Querier, provs providers.ProviderControlle
 			},
 		},
 	}
+}
+
+// fakeBrowserDriver opens pages that do nothing; the controller only routes help requests and ends sessions.
+type fakeBrowserDriver struct{}
+
+func (fakeBrowserDriver) NewPage(ctx context.Context) (browser.Page, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	return fakeBrowserPage{}, nil
+}
+
+func (fakeBrowserDriver) Close() error { return nil }
+
+type fakeBrowserPage struct {
+	browser.Page
+}
+
+func (fakeBrowserPage) Close() error { return nil }
+
+func newTestBrowsers(t *testing.T, flowID int64) *browser.Manager {
+	t.Helper()
+
+	browsers := browser.NewManager(fakeBrowserDriver{}, 10)
+	if _, err := browsers.Acquire(t.Context(), flowID); err != nil {
+		t.Fatalf("Acquire() error = %v", err)
+	}
+
+	return browsers
+}
+
+type helpAnswer struct {
+	note string
+	err  error
+}
+
+// requestHelp blocks an agent on the flow's session the way web_session_help does and returns once the request is pending.
+func requestHelp(t *testing.T, browsers *browser.Manager, flowID int64) <-chan helpAnswer {
+	t.Helper()
+
+	session, err := browsers.Acquire(t.Context(), flowID)
+	if err != nil {
+		t.Fatalf("Acquire() error = %v", err)
+	}
+	answered := make(chan helpAnswer, 1)
+	go func() {
+		note, err := session.RequestHelp(t.Context(), "solve the captcha")
+		answered <- helpAnswer{note, err}
+	}()
+	deadline := time.After(5 * time.Second)
+	for browsers.State(flowID).HelpReason == "" {
+		select {
+		case <-deadline:
+			t.Fatal("the help request never became pending")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+
+	return answered
 }

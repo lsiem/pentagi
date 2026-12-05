@@ -86,6 +86,13 @@ type BrowserSessions interface {
 	Discard(flowID int64)
 }
 
+// HelpGate is the flow or assistant that owns an agent; its status tells the operator that the agent
+// waits on web_session_help.
+type HelpGate interface {
+	// EnterWaiting marks the owner waiting; leave restores running unless the owner was stopped meanwhile.
+	EnterWaiting(ctx context.Context) (leave func(), err error)
+}
+
 type ScreenshotProvider interface {
 	PutScreenshot(ctx context.Context, name, url string, taskID, subtaskID *int64) (int64, error)
 }
@@ -176,6 +183,7 @@ type flowToolsExecutor struct {
 	flowID int64
 	scp    ScreenshotProvider
 	bs     BrowserSessions
+	hg     HelpGate
 	alp    AgentLogProvider
 	mlp    MsgLogProvider
 	slp    SearchLogProvider
@@ -338,6 +346,7 @@ type FlowToolsExecutor interface {
 	SetFunctions(functions *Functions)
 	SetScreenshotProvider(sp ScreenshotProvider)
 	SetBrowserSessions(bs BrowserSessions)
+	SetHelpGate(g HelpGate)
 	SetAgentLogProvider(alp AgentLogProvider)
 	SetMsgLogProvider(mlp MsgLogProvider)
 	SetSearchLogProvider(slp SearchLogProvider)
@@ -458,6 +467,10 @@ func (fte *flowToolsExecutor) SetScreenshotProvider(scp ScreenshotProvider) {
 
 func (fte *flowToolsExecutor) SetBrowserSessions(bs BrowserSessions) {
 	fte.bs = bs
+}
+
+func (fte *flowToolsExecutor) SetHelpGate(g HelpGate) {
+	fte.hg = g
 }
 
 func (fte *flowToolsExecutor) SetAgentLogProvider(alp AgentLogProvider) {
@@ -776,6 +789,26 @@ func (fte *flowToolsExecutor) Release(ctx context.Context) error {
 	return nil
 }
 
+// offerWebSession adds web_session when the browser service is configured, and web_session_help
+// when a human may also be asked and someone can mark the asking agent waiting.
+func (fte *flowToolsExecutor) offerWebSession(
+	definitions []llms.FunctionDefinition,
+	handlers map[string]ExecutorHandler,
+	taskID, subtaskID *int64,
+) []llms.FunctionDefinition {
+	webSession := NewWebSessionTool(fte.flowID, taskID, subtaskID, fte.cfg.DataDir, fte.bs, fte.scp, fte.hg)
+	if !webSession.IsAvailable() {
+		return definitions
+	}
+	definitions = append(definitions, registryDefinitions[WebSessionToolName])
+	handlers[WebSessionToolName] = webSession.Handle
+	if fte.cfg.AskUser && fte.hg != nil {
+		definitions = append(definitions, registryDefinitions[WebSessionHelpToolName])
+		handlers[WebSessionHelpToolName] = webSession.Handle
+	}
+	return definitions
+}
+
 func (fte *flowToolsExecutor) GetCustomExecutor(cfg CustomExecutorConfig) (ContextToolsExecutor, error) {
 	if len(cfg.Definitions) != len(cfg.Handlers) {
 		return nil, fmt.Errorf("definitions and handlers must have the same length")
@@ -883,11 +916,7 @@ func (fte *flowToolsExecutor) GetAssistantExecutor(cfg AssistantExecutorConfig) 
 		handlers[BrowserToolName] = browser.Handle
 	}
 
-	webSession := NewWebSessionTool(fte.flowID, nil, nil, fte.cfg.DataDir, fte.bs, fte.scp)
-	if webSession.IsAvailable() {
-		definitions = append(definitions, registryDefinitions[WebSessionToolName])
-		handlers[WebSessionToolName] = webSession.Handle
-	}
+	definitions = fte.offerWebSession(definitions, handlers, nil, nil)
 
 	if cfg.UseAgents {
 		definitions = append(definitions,
@@ -1168,11 +1197,7 @@ func (fte *flowToolsExecutor) GetInstallerExecutor(cfg InstallerExecutorConfig) 
 		ce.handlers[BrowserToolName] = browser.Handle
 	}
 
-	webSession := NewWebSessionTool(fte.flowID, cfg.TaskID, cfg.SubtaskID, fte.cfg.DataDir, fte.bs, fte.scp)
-	if webSession.IsAvailable() {
-		ce.definitions = append(ce.definitions, registryDefinitions[WebSessionToolName])
-		ce.handlers[WebSessionToolName] = webSession.Handle
-	}
+	ce.definitions = fte.offerWebSession(ce.definitions, ce.handlers, cfg.TaskID, cfg.SubtaskID)
 
 	guide := NewGuideTool(
 		fte.userID,
@@ -1284,11 +1309,7 @@ func (fte *flowToolsExecutor) GetCoderExecutor(cfg CoderExecutorConfig) (Context
 		ce.handlers[BrowserToolName] = browser.Handle
 	}
 
-	webSession := NewWebSessionTool(fte.flowID, cfg.TaskID, cfg.SubtaskID, fte.cfg.DataDir, fte.bs, fte.scp)
-	if webSession.IsAvailable() {
-		ce.definitions = append(ce.definitions, registryDefinitions[WebSessionToolName])
-		ce.handlers[WebSessionToolName] = webSession.Handle
-	}
+	ce.definitions = fte.offerWebSession(ce.definitions, ce.handlers, cfg.TaskID, cfg.SubtaskID)
 
 	code := NewCodeTool(
 		fte.userID,
@@ -1418,11 +1439,7 @@ func (fte *flowToolsExecutor) GetPentesterExecutor(cfg PentesterExecutorConfig) 
 		ce.handlers[BrowserToolName] = browser.Handle
 	}
 
-	webSession := NewWebSessionTool(fte.flowID, cfg.TaskID, cfg.SubtaskID, fte.cfg.DataDir, fte.bs, fte.scp)
-	if webSession.IsAvailable() {
-		ce.definitions = append(ce.definitions, registryDefinitions[WebSessionToolName])
-		ce.handlers[WebSessionToolName] = webSession.Handle
-	}
+	ce.definitions = fte.offerWebSession(ce.definitions, ce.handlers, cfg.TaskID, cfg.SubtaskID)
 
 	guide := NewGuideTool(
 		fte.userID,
@@ -1513,11 +1530,7 @@ func (fte *flowToolsExecutor) GetSearcherExecutor(cfg SearcherExecutorConfig) (C
 		ce.handlers[BrowserToolName] = browser.Handle
 	}
 
-	webSession := NewWebSessionTool(fte.flowID, cfg.TaskID, cfg.SubtaskID, fte.cfg.DataDir, fte.bs, fte.scp)
-	if webSession.IsAvailable() {
-		ce.definitions = append(ce.definitions, registryDefinitions[WebSessionToolName])
-		ce.handlers[WebSessionToolName] = webSession.Handle
-	}
+	ce.definitions = fte.offerWebSession(ce.definitions, ce.handlers, cfg.TaskID, cfg.SubtaskID)
 
 	webSearch := buildWebSearch(fte, cfg.TaskID, cfg.SubtaskID, cfg.Summarizer)
 	if webSearch.IsAvailable() {
@@ -1615,11 +1628,7 @@ func (fte *flowToolsExecutor) GetGeneratorExecutor(cfg GeneratorExecutorConfig) 
 		ce.handlers[BrowserToolName] = browser.Handle
 	}
 
-	webSession := NewWebSessionTool(fte.flowID, &cfg.TaskID, nil, fte.cfg.DataDir, fte.bs, fte.scp)
-	if webSession.IsAvailable() {
-		ce.definitions = append(ce.definitions, registryDefinitions[WebSessionToolName])
-		ce.handlers[WebSessionToolName] = webSession.Handle
-	}
+	ce.definitions = fte.offerWebSession(ce.definitions, ce.handlers, &cfg.TaskID, nil)
 
 	return ce, nil
 }
@@ -1691,11 +1700,7 @@ func (fte *flowToolsExecutor) GetRefinerExecutor(cfg RefinerExecutorConfig) (Con
 		ce.handlers[BrowserToolName] = browser.Handle
 	}
 
-	webSession := NewWebSessionTool(fte.flowID, &cfg.TaskID, nil, fte.cfg.DataDir, fte.bs, fte.scp)
-	if webSession.IsAvailable() {
-		ce.definitions = append(ce.definitions, registryDefinitions[WebSessionToolName])
-		ce.handlers[WebSessionToolName] = webSession.Handle
-	}
+	ce.definitions = fte.offerWebSession(ce.definitions, ce.handlers, &cfg.TaskID, nil)
 
 	return ce, nil
 }
@@ -1861,11 +1866,7 @@ func (fte *flowToolsExecutor) GetEnricherExecutor(cfg EnricherExecutorConfig) (C
 		ce.handlers[BrowserToolName] = browser.Handle
 	}
 
-	webSession := NewWebSessionTool(fte.flowID, cfg.TaskID, cfg.SubtaskID, fte.cfg.DataDir, fte.bs, fte.scp)
-	if webSession.IsAvailable() {
-		ce.definitions = append(ce.definitions, registryDefinitions[WebSessionToolName])
-		ce.handlers[WebSessionToolName] = webSession.Handle
-	}
+	ce.definitions = fte.offerWebSession(ce.definitions, ce.handlers, cfg.TaskID, cfg.SubtaskID)
 
 	return ce, nil
 }

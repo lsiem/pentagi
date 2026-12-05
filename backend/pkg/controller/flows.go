@@ -671,7 +671,11 @@ func (fc *flowController) StopFlow(ctx context.Context, flowID int64) error {
 	return nil
 }
 
+// FinishFlow closes the flow's browser session after its agents have stopped, so none of them opens
+// a new one; deleting a flow finishes it first.
 func (fc *flowController) FinishFlow(ctx context.Context, flowID int64) error {
+	defer fc.browsers.Discard(flowID)
+
 	return fc.finishFlowWithin(ctx, flowID, flowFinishTimeout)
 }
 

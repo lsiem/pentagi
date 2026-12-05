@@ -76,6 +76,7 @@ type flowWorker struct {
 	input     chan flowInput
 	flowCtx   *FlowContext
 	docker    docker.DockerClient
+	browsers  *browser.Manager
 	logger    *logrus.Entry
 }
 
@@ -302,7 +303,9 @@ func buildFlowWorker(
 			"trace_id":  observation.TraceID(),
 			"component": "worker",
 		}),
+		browsers: fwc.browsers,
 	}
+	executor.SetHelpGate(fw)
 
 	if err := executor.Prepare(ctx); err != nil {
 		return nil, wrapErrorEndSpan(ctx, flowSpan, "failed to prepare flow resources", err)
@@ -471,7 +474,9 @@ func LoadFlowWorker(ctx context.Context, flow database.Flow, fwc flowWorkerCtx) 
 			"trace_id":  observation.TraceID(),
 			"component": "worker",
 		}),
+		browsers: fwc.browsers,
 	}
+	executor.SetHelpGate(fw)
 
 	if err := executor.Prepare(ctx); err != nil {
 		return nil, wrapErrorEndSpan(ctx, flowSpan, "failed to prepare flow resources", err)
@@ -594,6 +599,24 @@ func (fw *flowWorker) SetStatus(ctx context.Context, status database.FlowStatus)
 	return nil
 }
 
+// EnterWaiting marks the flow waiting while one of its agents waits on a human. Leaving restores
+// running only while both the flow and the agent's call are live: a flow stopped meanwhile keeps
+// the status its stop gave it.
+func (fw *flowWorker) EnterWaiting(ctx context.Context) (func(), error) {
+	if err := fw.SetStatus(ctx, database.FlowStatusWaiting); err != nil {
+		return nil, err
+	}
+
+	return func() {
+		if fw.ctx.Err() != nil || ctx.Err() != nil {
+			return
+		}
+		if err := fw.SetStatus(ctx, database.FlowStatusRunning); err != nil {
+			obs.LogErrorOrCancel(fw.logger, err, "failed to set the flow running after a help request")
+		}
+	}, nil
+}
+
 // InvalidateTaskSubtasks drops stale workers after direct DB deletion,
 // preventing delayed ErrNoRows failures.
 func (fw *flowWorker) InvalidateTaskSubtasks(ctx context.Context, taskID int64, subtaskIDs []int64) {
@@ -692,6 +715,16 @@ func (fw *flowWorker) PutInput(
 
 	if err := fw.ctx.Err(); err != nil {
 		return fmt.Errorf("flow %d stopped: %w", fw.flowCtx.FlowID, err)
+	}
+
+	if fw.browsers.ResolveHelp(fw.flowCtx.FlowID, input) {
+		if err := fw.PutResources(ctx, resources); err != nil {
+			fw.logger.WithError(err).Warn("failed to copy resources sent with a help answer")
+		}
+		if _, err := fw.flowCtx.MsgLog.PutFlowMsg(ctx, database.MsglogTypeInput, "", input); err != nil {
+			fw.logger.WithError(err).Warn("failed to log the input that answered a help request")
+		}
+		return nil
 	}
 
 	if err := fw.switchProvider(ctx, prv); err != nil {

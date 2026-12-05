@@ -1357,3 +1357,39 @@ func TestFlows_PrepareAssistant_DoesNotHoldTheFlowAgainstStopOrRename(t *testing
 	release()
 	controllerReceive(t, prepared, "the assistant's preparation to end")
 }
+
+func TestFlows_FinishFlow_DiscardsBrowserSession(t *testing.T) {
+	const flowID = int64(7)
+
+	for _, tc := range []struct {
+		name   string
+		loaded bool
+	}{
+		{name: "a loaded flow", loaded: true},
+		{name: "an unloaded flow"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fc, _, _ := newFinishController(&finishFakeQuerier{flow: database.Flow{ID: flowID, Status: database.FlowStatusWaiting}})
+			fc.browsers = newTestBrowsers(t, flowID)
+			if tc.loaded {
+				fc.register(flowID, &finishRecordingWorker{noopFlowWorker: noopFlowWorker{flowID: flowID}})
+			}
+
+			require.NoError(t, fc.FinishFlow(t.Context(), flowID))
+
+			assert.False(t, fc.browsers.State(flowID).Active, "the finished flow's browser is still open")
+		})
+	}
+}
+
+func TestFlows_StopFlow_KeepsBrowserSession(t *testing.T) {
+	const flowID = int64(7)
+
+	fc, _, _ := newFinishController(&finishFakeQuerier{flow: database.Flow{ID: flowID, Status: database.FlowStatusRunning}})
+	fc.browsers = newTestBrowsers(t, flowID)
+	fc.register(flowID, &noopFlowWorker{flowID: flowID})
+
+	require.NoError(t, fc.StopFlow(t.Context(), flowID))
+
+	assert.True(t, fc.browsers.State(flowID).Active, "a stopped flow keeps its page for the next input")
+}
