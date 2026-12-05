@@ -7,6 +7,7 @@ import type { BrowserState } from './use-browser-socket';
 const socket = vi.hoisted(() => ({
     args: [] as unknown[][],
     connected: true,
+    error: null as null | string,
     frames: [] as ((jpeg: Blob) => void)[],
     send: vi.fn(),
     state: null as BrowserState | null,
@@ -20,7 +21,7 @@ vi.mock('./use-browser-socket', () => ({
 
         return {
             connected: socket.connected,
-            error: null,
+            error: socket.error,
             onFrame: (handler: (jpeg: Blob) => void) => {
                 socket.frames.push(handler);
 
@@ -61,6 +62,7 @@ const placeCanvas = () =>
 beforeEach(() => {
     socket.args = [];
     socket.connected = true;
+    socket.error = null;
     socket.frames = [];
     socket.send.mockReset();
     socket.state = null;
@@ -90,6 +92,23 @@ describe('FlowBrowser', () => {
         expect(canvas()).toBeNull();
     });
 
+    it('says it is connecting until the first state arrives', () => {
+        render(<FlowBrowser active />);
+
+        expect(screen.getByText('Connecting to the browser view')).toBeInTheDocument();
+        expect(screen.queryByText('The agent has not opened a browser in this flow')).not.toBeInTheDocument();
+    });
+
+    it('shows why the view could not connect before any state arrived', () => {
+        socket.connected = false;
+        socket.error = 'Could not connect to the browser view';
+
+        render(<FlowBrowser active />);
+
+        expect(screen.getByText('Could not connect to the browser view')).toBeInTheDocument();
+        expect(screen.queryByText('Connecting to the browser view')).not.toBeInTheDocument();
+    });
+
     it('shows a read-only view while the agent drives', () => {
         socket.state = session({});
 
@@ -104,6 +123,7 @@ describe('FlowBrowser', () => {
         expect(screen.getByRole('textbox', { name: 'Address' })).toHaveAttribute('readonly');
         expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('https://target.example/login');
         expect(screen.getByRole('button', { name: 'Take control' })).toBeInTheDocument();
+        expect(canvas().style.touchAction).toBe('');
         expect(socket.send).not.toHaveBeenCalled();
     });
 
@@ -237,11 +257,78 @@ describe('FlowBrowser', () => {
             ]);
         });
 
-        it('forwards a pointer move with the pressed button', () => {
+        it('keeps touch gestures from scrolling the page', () => {
+            render(<FlowBrowser active />);
+
+            expect(canvas().style.touchAction).toBe('none');
+        });
+
+        it('releases a held button when the gesture is cancelled', () => {
+            render(<FlowBrowser active />);
+            placeCanvas();
+            fireEvent.pointerDown(canvas(), { button: 0, clientX: 320, clientY: 200 });
+            fireEvent.pointerCancel(canvas(), { clientX: 0, clientY: 0 });
+            fireEvent.pointerCancel(canvas(), { clientX: 0, clientY: 0 });
+
+            expect(socket.send.mock.calls).toEqual([
+                [{ action: 'down', button: 'left', type: 'mouse', x: 640, y: 400 }],
+                [{ action: 'up', button: 'left', type: 'mouse', x: 640, y: 400 }],
+            ]);
+        });
+
+        it('releases a held button when the canvas loses pointer capture', () => {
+            render(<FlowBrowser active />);
+            placeCanvas();
+            fireEvent.pointerDown(canvas(), { button: 0, clientX: 320, clientY: 200 });
+            fireEvent.pointerUp(canvas(), { button: 0, clientX: 320, clientY: 200 });
+            fireEvent.lostPointerCapture(canvas());
+            fireEvent.pointerDown(canvas(), { button: 2, clientX: 10, clientY: 20 });
+            fireEvent.lostPointerCapture(canvas());
+
+            expect(socket.send.mock.calls).toEqual([
+                [{ action: 'down', button: 'left', type: 'mouse', x: 640, y: 400 }],
+                [{ action: 'up', button: 'left', type: 'mouse', x: 640, y: 400 }],
+                [{ action: 'down', button: 'right', type: 'mouse', x: 20, y: 40 }],
+                [{ action: 'up', button: 'right', type: 'mouse', x: 20, y: 40 }],
+            ]);
+        });
+
+        it('sends at most one pointer move per animation frame, the latest', () => {
+            const frames: FrameRequestCallback[] = [];
+            vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+            vi.stubGlobal('cancelAnimationFrame', vi.fn());
             render(<FlowBrowser active />);
             placeCanvas();
             fireEvent.pointerMove(canvas(), { buttons: 0, clientX: 10, clientY: 20 });
+            fireEvent.pointerMove(canvas(), { buttons: 0, clientX: 30, clientY: 40 });
+
+            expect(socket.send).not.toHaveBeenCalled();
+            expect(frames).toHaveLength(1);
+
+            frames[0]!(0);
+            fireEvent.pointerMove(canvas(), { buttons: 0, clientX: 50, clientY: 60 });
+            fireEvent.pointerDown(canvas(), { button: 0, clientX: 50, clientY: 60 });
+
+            expect(socket.send.mock.calls).toEqual([
+                [{ action: 'move', button: '', type: 'mouse', x: 60, y: 80 }],
+                [{ action: 'move', button: '', type: 'mouse', x: 100, y: 120 }],
+                [{ action: 'down', button: 'left', type: 'mouse', x: 100, y: 120 }],
+            ]);
+
+            frames[1]!(0);
+
+            expect(socket.send).toHaveBeenCalledTimes(3);
+        });
+
+        it('forwards a pointer move with the pressed button', () => {
+            const frames: FrameRequestCallback[] = [];
+            vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+            render(<FlowBrowser active />);
+            placeCanvas();
+            fireEvent.pointerMove(canvas(), { buttons: 0, clientX: 10, clientY: 20 });
+            frames[0]!(0);
             fireEvent.pointerMove(canvas(), { buttons: 2, clientX: 10, clientY: 20 });
+            frames[1]!(0);
 
             expect(socket.send.mock.calls).toEqual([
                 [{ action: 'move', button: '', type: 'mouse', x: 20, y: 40 }],
@@ -265,6 +352,14 @@ describe('FlowBrowser', () => {
 
             expect(typed).toBe(false);
             expect(socket.send.mock.calls).toEqual([[{ text: 'a', type: 'text' }]]);
+        });
+
+        it('forwards characters typed with AltGr as text', () => {
+            render(<FlowBrowser active />);
+            fireEvent.keyDown(canvas(), { altKey: true, code: 'KeyQ', ctrlKey: true, key: '@' });
+            fireEvent.keyDown(canvas(), { code: 'KeyE', ctrlKey: true, key: '€', modifierAltGraph: true });
+
+            expect(socket.send.mock.calls).toEqual([[{ text: '@', type: 'text' }], [{ text: '€', type: 'text' }]]);
         });
 
         it('forwards other keys with their modifier bits', () => {

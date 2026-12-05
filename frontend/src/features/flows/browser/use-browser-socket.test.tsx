@@ -182,4 +182,71 @@ describe('useBrowserSocket', () => {
         expect(StubSocket.instances).toHaveLength(2);
         expect(latest().url).toBe(`ws://${window.location.host}/api/v1/flows/42/browser/ws`);
     });
+
+    it('reports a connection that closes before it opens and keeps retrying', () => {
+        vi.useFakeTimers();
+        const { result } = renderHook(() => useBrowserSocket('42', true));
+
+        act(() => latest().drop());
+
+        expect(result.current.error).toBe('Could not connect to the browser view');
+
+        act(() => {
+            vi.advanceTimersByTime(1_000);
+        });
+        act(() => latest().open());
+
+        expect(StubSocket.instances).toHaveLength(2);
+        expect(result.current.error).toBeNull();
+    });
+
+    it('gives up after five attempts in a row that never open', () => {
+        vi.useFakeTimers();
+        const { result } = renderHook(() => useBrowserSocket('42', true));
+
+        act(() => {
+            latest().open();
+            latest().receive(JSON.stringify({ active: true, type: 'state' }));
+            latest().drop();
+        });
+
+        for (let failed = 0; failed < 5; failed += 1) {
+            act(() => {
+                vi.advanceTimersByTime(30_000);
+            });
+            act(() => latest().drop());
+        }
+
+        act(() => {
+            vi.advanceTimersByTime(60_000);
+        });
+
+        expect(StubSocket.instances).toHaveLength(6);
+        expect(result.current.state).toBeNull();
+        expect(result.current.error).toBe('Could not connect to the browser view');
+    });
+
+    it('counts only attempts in a row that never open', () => {
+        vi.useFakeTimers();
+        renderHook(() => useBrowserSocket('42', true));
+
+        const failAttempts = (count: number) => {
+            for (let failed = 0; failed < count; failed += 1) {
+                act(() => latest().drop());
+                act(() => {
+                    vi.advanceTimersByTime(30_000);
+                });
+            }
+        };
+
+        failAttempts(4);
+        act(() => latest().open());
+        act(() => latest().drop());
+        act(() => {
+            vi.advanceTimersByTime(30_000);
+        });
+        failAttempts(4);
+
+        expect(StubSocket.instances).toHaveLength(10);
+    });
 });

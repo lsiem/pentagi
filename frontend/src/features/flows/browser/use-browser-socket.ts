@@ -16,6 +16,10 @@ type FrameHandler = (jpeg: Blob) => void;
 
 const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_MAX_MS = 15_000;
+// A refused handshake (no access, feature off, flow gone) reaches the browser only as a close
+// before open, so attempts that never open are counted and retrying stops after this many.
+const MAX_UNOPENED_ATTEMPTS = 5;
+const CONNECT_ERROR = 'Could not connect to the browser view';
 
 const socketUrl = (flowId: string) => {
     const { host, protocol } = window.location;
@@ -47,15 +51,19 @@ export function useBrowserSocket(flowId: null | string, enabled: boolean) {
 
         let disposed = false;
         let attempt = 0;
+        let unopened = 0;
         let timer: ReturnType<typeof setTimeout> | undefined;
 
         const connect = () => {
             const socket = new WebSocket(socketUrl(flowId));
             socket.binaryType = 'blob';
             socketRef.current = socket;
+            let opened = false;
 
             socket.onopen = () => {
+                opened = true;
                 attempt = 0;
+                unopened = 0;
                 setConnected(true);
                 setError(null);
             };
@@ -91,6 +99,18 @@ export function useBrowserSocket(flowId: null | string, enabled: boolean) {
                 }
 
                 setConnected(false);
+
+                if (!opened) {
+                    unopened += 1;
+                    setError(CONNECT_ERROR);
+
+                    if (unopened >= MAX_UNOPENED_ATTEMPTS) {
+                        setState(null);
+
+                        return;
+                    }
+                }
+
                 timer = setTimeout(connect, Math.min(RECONNECT_BASE_MS * 2 ** attempt, RECONNECT_MAX_MS));
                 attempt += 1;
             };

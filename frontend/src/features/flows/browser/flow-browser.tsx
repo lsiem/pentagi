@@ -40,7 +40,13 @@ const pressedButton = (buttons: number) => {
 const modifierBits = (event: KeyboardEvent) =>
     (event.altKey ? 1 : 0) | (event.ctrlKey ? 2 : 0) | (event.metaKey ? 4 : 0) | (event.shiftKey ? 8 : 0);
 
-const isPrintable = (event: KeyboardEvent) => [...event.key].length === 1 && !event.ctrlKey && !event.metaKey;
+// Windows reports AltGr as Ctrl+Alt, so a character typed with it arrives with ctrlKey set.
+const isPrintable = (event: KeyboardEvent) =>
+    [...event.key].length === 1 &&
+    !event.metaKey &&
+    (!event.ctrlKey || event.altKey || event.getModifierState('AltGraph'));
+
+type Point = { x: number; y: number };
 
 function FlowBrowser({ active }: FlowBrowserProps) {
     const { flowId } = useFlow();
@@ -49,6 +55,10 @@ function FlowBrowser({ active }: FlowBrowserProps) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [draft, setDraft] = useState<null | { typed: string; url: string }>(null);
     const [note, setNote] = useState('');
+    const heldRef = useRef(new Set<string>());
+    const pointRef = useRef<null | Point>(null);
+    const moveRef = useRef<null | Record<string, unknown>>(null);
+    const frameRef = useRef<null | number>(null);
 
     const privileges = authInfo?.privileges ?? [];
     const isAdmin = privileges.includes('flows.admin');
@@ -101,6 +111,33 @@ function FlowBrowser({ active }: FlowBrowserProps) {
         return () => canvas.removeEventListener('wheel', onWheel);
     }, [send, you]);
 
+    useEffect(() => {
+        const held = heldRef.current;
+
+        return () => {
+            if (frameRef.current !== null) {
+                cancelAnimationFrame(frameRef.current);
+                frameRef.current = null;
+            }
+
+            moveRef.current = null;
+            held.clear();
+        };
+    }, [you]);
+
+    if (state === null) {
+        return (
+            <Empty>
+                <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                        <Globe />
+                    </EmptyMedia>
+                    <EmptyTitle>{error ?? 'Connecting to the browser view'}</EmptyTitle>
+                </EmptyHeader>
+            </Empty>
+        );
+    }
+
     if (!isOpen) {
         return (
             <Empty>
@@ -120,7 +157,21 @@ function FlowBrowser({ active }: FlowBrowserProps) {
     const pointAt = (event: PointerEvent<HTMLCanvasElement>, clamp: boolean) =>
         toViewport(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect(), { clamp });
 
-    const onPointerButton = (action: 'down' | 'up') => (event: PointerEvent<HTMLCanvasElement>) => {
+    const flushMove = () => {
+        if (frameRef.current !== null) {
+            cancelAnimationFrame(frameRef.current);
+            frameRef.current = null;
+        }
+
+        const move = moveRef.current;
+        moveRef.current = null;
+
+        if (move) {
+            send(move);
+        }
+    };
+
+    const onPointerButton = (action: 'down' | 'up', event: PointerEvent<HTMLCanvasElement>) => {
         const button = MOUSE_BUTTONS[event.button];
         const point = pointAt(event, action === 'up');
 
@@ -129,22 +180,52 @@ function FlowBrowser({ active }: FlowBrowserProps) {
         }
 
         event.preventDefault();
+        flushMove();
+        pointRef.current = point;
 
         if (action === 'down') {
             event.currentTarget.focus();
             event.currentTarget.setPointerCapture(event.pointerId);
+            heldRef.current.add(button);
+        } else {
+            heldRef.current.delete(button);
         }
 
         send({ action, button, type: 'mouse', ...point });
+    };
+
+    // A cancelled gesture sends no pointerup, so whatever is still held is released where the
+    // pointer was last seen.
+    const releaseHeld = () => {
+        flushMove();
+
+        const point = pointRef.current;
+
+        if (!you || !point) {
+            return;
+        }
+
+        for (const button of heldRef.current) {
+            send({ action: 'up', button, type: 'mouse', ...point });
+        }
+
+        heldRef.current.clear();
     };
 
     const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
         const button = pressedButton(event.buttons);
         const point = pointAt(event, button !== '');
 
-        if (you && point) {
-            send({ action: 'move', button, type: 'mouse', ...point });
+        if (!you || !point) {
+            return;
         }
+
+        pointRef.current = point;
+        moveRef.current = { action: 'move', button, type: 'mouse', ...point };
+        frameRef.current ??= requestAnimationFrame(() => {
+            frameRef.current = null;
+            flushMove();
+        });
     };
 
     const onKey = (action: 'down' | 'up') => (event: KeyboardEvent<HTMLCanvasElement>) => {
@@ -261,10 +342,13 @@ function FlowBrowser({ active }: FlowBrowserProps) {
                 onContextMenu={(event) => you && event.preventDefault()}
                 onKeyDown={onKey('down')}
                 onKeyUp={onKey('up')}
-                onPointerDown={onPointerButton('down')}
+                onLostPointerCapture={releaseHeld}
+                onPointerCancel={releaseHeld}
+                onPointerDown={(event) => onPointerButton('down', event)}
                 onPointerMove={onPointerMove}
-                onPointerUp={onPointerButton('up')}
+                onPointerUp={(event) => onPointerButton('up', event)}
                 ref={canvasRef}
+                style={you ? { touchAction: 'none' } : undefined}
                 tabIndex={you ? 0 : undefined}
                 width={VIEWPORT.width}
             />
