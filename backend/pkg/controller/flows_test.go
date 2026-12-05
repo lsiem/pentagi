@@ -1396,7 +1396,7 @@ func TestFlows_StopFlow_KeepsBrowserSession(t *testing.T) {
 	assert.True(t, fc.browsers.State(flowID).Active, "a stopped flow keeps its page for the next input")
 }
 
-func TestFlows_OnBrowserChange_PublishesFlowUpdated(t *testing.T) {
+func TestFlows_NewFlowController_PublishesFlowUpdatedOnBrowserChange(t *testing.T) {
 	const flowID = int64(5)
 
 	pub := &cascadeFakePublisher{}

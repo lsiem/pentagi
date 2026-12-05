@@ -237,26 +237,9 @@ func TestConfig_NewConfig_FillsDefaultsForAnEmptyEnvironment(t *testing.T) {
 	assert.Equal(t, 100, config.MaxGeneralAgentToolCalls)
 	assert.Equal(t, 20, config.MaxLimitedAgentToolCalls)
 	assert.Equal(t, false, config.AgentPlanningStepEnabled)
-}
 
-func TestConfig_NewConfig_BrowserDefaults(t *testing.T) {
-	clearConfigEnv(t)
-	t.Chdir(t.TempDir())
-	cfg, err := NewConfig()
-	require.NoError(t, err)
-	assert.Equal(t, "", cfg.BrowserURL)
-	assert.Equal(t, 10, cfg.BrowserMaxSessions)
-}
-
-func TestConfig_NewConfig_BrowserReadsTheEnvironment(t *testing.T) {
-	clearConfigEnv(t)
-	t.Chdir(t.TempDir())
-	t.Setenv("BROWSER_URL", "ws://browser:9222")
-	t.Setenv("BROWSER_MAX_SESSIONS", "3")
-	cfg, err := NewConfig()
-	require.NoError(t, err)
-	assert.Equal(t, "ws://browser:9222", cfg.BrowserURL)
-	assert.Equal(t, 3, cfg.BrowserMaxSessions)
+	assert.Equal(t, "", config.BrowserURL)
+	assert.Equal(t, 10, config.BrowserMaxSessions)
 }
 
 func TestConfig_NewConfig_ReadsTheEnvironment(t *testing.T) {
@@ -277,6 +260,8 @@ func TestConfig_NewConfig_ReadsTheEnvironment(t *testing.T) {
 			"MAX_GENERAL_AGENT_TOOL_CALLS":       "150",
 			"MAX_LIMITED_AGENT_TOOL_CALLS":       "30",
 			"AGENT_PLANNING_STEP_ENABLED":        "true",
+			"BROWSER_URL":                        "ws://browser:9222",
+			"BROWSER_MAX_SESSIONS":               "3",
 		} {
 			t.Setenv(name, value)
 		}
@@ -298,6 +283,8 @@ func TestConfig_NewConfig_ReadsTheEnvironment(t *testing.T) {
 		assert.Equal(t, 15, config.ExecutionMonitorTotalToolLimit)
 		assert.Equal(t, 150, config.MaxGeneralAgentToolCalls)
 		assert.Equal(t, 30, config.MaxLimitedAgentToolCalls)
+		assert.Equal(t, "ws://browser:9222", config.BrowserURL)
+		assert.Equal(t, 3, config.BrowserMaxSessions)
 		assert.Equal(t, true, config.AgentPlanningStepEnabled)
 	})
 

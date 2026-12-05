@@ -367,13 +367,26 @@ func TestController_ResetBrowserConfig_DiscardsUnsavedValues(t *testing.T) {
 	assert.Equal(t, "10", discarded.MaxSessions.Value)
 }
 
-func TestController_BrowserVariablesAreDescribedAndCritical(t *testing.T) {
-	c, _ := controllerOverExampleEnv(t)
+func TestController_GetApplyChangesConfig_DescribesBrowserVariablesAndCallsThemCritical(t *testing.T) {
+	for _, tc := range []struct {
+		name, value  string
+		wantCritical bool
+	}{
+		{"BROWSER_URL", "ws://chrome.internal:9333", true},
+		{"BROWSER_MAX_SESSIONS", "4", true},
+		{"BROWSER_IMAGE", "chromedp/headless-shell:131.0.6778.85", false},
+	} {
+		t.Run("a change of "+tc.name, func(t *testing.T) {
+			c, _ := controllerOverExampleEnv(t)
+			require.NoError(t, c.Commit())
+			require.False(t, c.GetApplyChangesConfig().HasCritical, "the example env is critical before anything changed")
+			require.NoError(t, c.SetVar(tc.name, tc.value))
 
-	for _, name := range []string{"BROWSER_URL", "BROWSER_IMAGE", "BROWSER_MAX_SESSIONS"} {
-		assert.NotEqual(t, name, c.getVariableDescription(name), "%s has no description", name)
-	}
-	for _, name := range []string{"BROWSER_URL", "BROWSER_MAX_SESSIONS"} {
-		assert.True(t, c.isCriticalVariable(name), "changing %s does not restart the service", name)
+			changes := c.GetApplyChangesConfig()
+			require.Len(t, changes.Changes, 1)
+			assert.Equal(t, tc.name, changes.Changes[0].Variable)
+			assert.NotEqual(t, tc.name, changes.Changes[0].Description, "the change is listed under the bare variable name")
+			assert.Equal(t, tc.wantCritical, changes.HasCritical)
+		})
 	}
 }

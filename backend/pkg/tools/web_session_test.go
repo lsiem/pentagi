@@ -326,7 +326,7 @@ func (r *webSessionRig) waitForHelpReason(t *testing.T, want string) {
 	}
 }
 
-func TestWebSession_HandleHelp_WaitsThenReturnsNoteAndSnapshot(t *testing.T) {
+func TestWebSession_Handle_HelpWaitsThenReturnsNoteAndSnapshot(t *testing.T) {
 	rig := newWebSessionRig(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -366,7 +366,7 @@ func TestWebSession_HandleHelp_WaitsThenReturnsNoteAndSnapshot(t *testing.T) {
 	}
 }
 
-func TestWebSession_HandleHelp_LeavesWaitingWhenContextCancelled(t *testing.T) {
+func TestWebSession_Handle_HelpLeavesWaitingWhenContextCancelled(t *testing.T) {
 	rig := newWebSessionRig(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -391,7 +391,7 @@ func TestWebSession_HandleHelp_LeavesWaitingWhenContextCancelled(t *testing.T) {
 	}
 }
 
-func TestWebSession_HandleHelp_RequiresMessage(t *testing.T) {
+func TestWebSession_Handle_HelpRequiresMessage(t *testing.T) {
 	rig := newWebSessionRig(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()

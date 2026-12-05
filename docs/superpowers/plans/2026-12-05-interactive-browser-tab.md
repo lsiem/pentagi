@@ -402,9 +402,9 @@ Result text, exact: `A human operated the browser.` then `Note: <note>` when non
 
 | Test | Asserts |
 |---|---|
-| `TestWebSession_HandleHelp_WaitsThenReturnsNoteAndSnapshot` | gate double saw `EnterWaiting` once; no result after 100 ms; after `ResolveHelp("solved")` the result's first lines are the fixed sentence and `Note: solved`, followed by `URL: `; `leave` called once |
-| `TestWebSession_HandleHelp_LeavesWaitingWhenContextCancelled` | cancel → `errors.Is(err, context.Canceled)`; `leave` called once; session `HelpReason == ""` |
-| `TestWebSession_HandleHelp_RequiresMessage` | empty message → error text contains `message is required`; gate not entered |
+| `TestWebSession_Handle_HelpWaitsThenReturnsNoteAndSnapshot` | gate double saw `EnterWaiting` once; no result after 100 ms; after `ResolveHelp("solved")` the result's first lines are the fixed sentence and `Note: solved`, followed by `URL: `; `leave` called once |
+| `TestWebSession_Handle_HelpLeavesWaitingWhenContextCancelled` | cancel → `errors.Is(err, context.Canceled)`; `leave` called once; session `HelpReason == ""` |
+| `TestWebSession_Handle_HelpRequiresMessage` | empty message → error text contains `message is required`; gate not entered |
 
 In `tools_test.go`: `TestTools_GetPentesterExecutor_OffersHelpOnlyWithAskUser` (table: `AskUser` true/false → present/absent) and an assertion that `IsBarrierFunction("web_session_help")` is `false`.
 
@@ -462,7 +462,7 @@ type FlowBrowser {
 | `TestSchemaResolvers_FlowBrowser_InactiveWhenDisabled` | `Resolver.Browser == nil` → same as above, no panic |
 | `TestSchemaResolvers_Settings_BrowserEnabledFollowsManager` | table: nil manager → `false`; enabled manager → `true` |
 
-In `flows_test.go`: `TestFlows_OnBrowserChange_PublishesFlowUpdated` — invoking the callback the controller registered with `SetOnChange` for flow 5 makes the subscriptions double receive one `FlowUpdated` for flow 5.
+In `flows_test.go`: `TestFlows_NewFlowController_PublishesFlowUpdatedOnBrowserChange` — invoking the callback the controller registered with `SetOnChange` for flow 5 makes the subscriptions double receive one `FlowUpdated` for flow 5.
 
 - [ ] **Step 3: Run** — expected: FAIL (stub returns nothing useful; callback absent).
 - [ ] **Step 4: Implement** the field resolver, `Settings.BrowserEnabled`, and in `NewFlowController` register `mgr.SetOnChange` with a function that loads the flow row and its containers and publishes `FlowUpdated`, as `pkg/server/services/flows.go` does after a patch. Pass `mgr` from `router.NewRouter` into the `Resolver` (add the parameter; update `cmd/pentagi/main.go`).
