@@ -241,6 +241,7 @@ func TestConfig_NewConfig_FillsDefaultsForAnEmptyEnvironment(t *testing.T) {
 
 func TestConfig_NewConfig_BrowserDefaults(t *testing.T) {
 	clearConfigEnv(t)
+	t.Chdir(t.TempDir())
 	cfg, err := NewConfig()
 	require.NoError(t, err)
 	assert.Equal(t, "", cfg.BrowserURL)
@@ -249,6 +250,7 @@ func TestConfig_NewConfig_BrowserDefaults(t *testing.T) {
 
 func TestConfig_NewConfig_BrowserReadsTheEnvironment(t *testing.T) {
 	clearConfigEnv(t)
+	t.Chdir(t.TempDir())
 	t.Setenv("BROWSER_URL", "ws://browser:9222")
 	t.Setenv("BROWSER_MAX_SESSIONS", "3")
 	cfg, err := NewConfig()
