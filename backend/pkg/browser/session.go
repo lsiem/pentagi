@@ -241,9 +241,19 @@ func (s *Session) graceExpired(userID int64, gen uint64) {
 	s.publish(true)
 }
 
-// Human runs fn against the page for the user holding control. fn carries raw input: nothing
-// about it may be logged.
+// Human runs fn against the page for the user holding control, then refreshes the cached
+// location. fn carries raw input: nothing about it may be logged.
 func (s *Session) Human(ctx context.Context, userID int64, fn func(Page) error) error {
+	return s.human(ctx, userID, fn, true)
+}
+
+// HumanMotion is Human for input that cannot navigate, such as pointer moves and wheel
+// scrolls: it skips the location refresh, a browser round trip per event.
+func (s *Session) HumanMotion(ctx context.Context, userID int64, fn func(Page) error) error {
+	return s.human(ctx, userID, fn, false)
+}
+
+func (s *Session) human(ctx context.Context, userID int64, fn func(Page) error, refresh bool) error {
 	if err := s.checkController(userID); err != nil {
 		return err
 	}
@@ -255,7 +265,9 @@ func (s *Session) Human(ctx context.Context, userID int64, fn func(Page) error) 
 		return err
 	}
 	err := fn(s.page)
-	s.refreshLocation(ctx)
+	if refresh {
+		s.refreshLocation(ctx)
+	}
 	return err
 }
 

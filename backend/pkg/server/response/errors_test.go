@@ -97,6 +97,7 @@ func TestErrors_DeclaredErrorsCarryTheirStatusAndCode(t *testing.T) {
 		{ErrFlowsInvalidRequest, 400, "Flows.InvalidRequest"},
 		{ErrFlowsNotFound, 404, "Flows.NotFound"},
 		{ErrFlowsInvalidData, 500, "Flows.InvalidData"},
+		{ErrFlowsBrowserNotEnabled, 404, "Flows.BrowserNotEnabled"},
 
 		{ErrTasksInvalidRequest, 400, "Tasks.InvalidRequest"},
 		{ErrTasksNotFound, 404, "Tasks.NotFound"},

@@ -115,6 +115,7 @@ var ErrVecstorelogsInvalidData = NewHttpError(500, "Vecstorelogs.InvalidData", "
 var ErrFlowsInvalidRequest = NewHttpError(400, "Flows.InvalidRequest", "invalid flow request data")
 var ErrFlowsNotFound = NewHttpError(404, "Flows.NotFound", "flow not found")
 var ErrFlowsInvalidData = NewHttpError(500, "Flows.InvalidData", "invalid flow data")
+var ErrFlowsBrowserNotEnabled = NewHttpError(404, "Flows.BrowserNotEnabled", "browser is not enabled")
 
 // ErrFlowsInputNotAccepted answers a caller whose input never reached the
 // worker. It is separate from a generic failure because it is the one case

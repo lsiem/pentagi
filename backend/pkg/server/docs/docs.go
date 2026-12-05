@@ -1747,6 +1747,46 @@ const docTemplate = `{
                 }
             }
         },
+        "/flows/{flowID}/browser/ws": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "Flows"
+                ],
+                "summary": "Live view and control of the flow's browser over WebSocket",
+                "parameters": [
+                    {
+                        "minimum": 0,
+                        "type": "integer",
+                        "description": "flow id",
+                        "name": "flowID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "101": {
+                        "description": "switching protocols to websocket"
+                    },
+                    "403": {
+                        "description": "viewing the flow's browser not permitted",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "flow not found or browser not enabled",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/flows/{flowID}/containers/": {
             "get": {
                 "security": [

@@ -3229,6 +3229,31 @@ paths:
       summary: Patch assistant
       tags:
       - Assistants
+  /flows/{flowID}/browser/ws:
+    get:
+      parameters:
+      - description: flow id
+        in: path
+        minimum: 0
+        name: flowID
+        required: true
+        type: integer
+      responses:
+        "101":
+          description: switching protocols to websocket
+        "403":
+          description: viewing the flow's browser not permitted
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "404":
+          description: flow not found or browser not enabled
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Live view and control of the flow's browser over WebSocket
+      tags:
+      - Flows
   /flows/{flowID}/containers/:
     get:
       parameters:

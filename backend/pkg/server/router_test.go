@@ -121,6 +121,7 @@ func TestRouter_RegisterPrivateRoutes_KeepsAccountAdministrationOffTheTokenTier(
 		{"token delete", http.MethodDelete, "/tokens/sometoken", routerUserTierStatus},
 		{"current user stays reachable with an api token", http.MethodGet, "/user/", routerTokenTierStatus},
 		{"flows stay reachable with an api token", http.MethodPost, "/flows/", routerTokenTierStatus},
+		{"flow browser socket sits beside the flows", http.MethodGet, "/flows/1/browser/ws", routerTokenTierStatus},
 	}
 
 	for _, tc := range cases {

@@ -15,9 +15,12 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"pentagi/pkg/browser"
 	"pentagi/pkg/resources"
 	"pentagi/pkg/server/models"
 	"pentagi/pkg/server/oauth"
@@ -389,4 +392,142 @@ func authOAuthCallback(t *testing.T, svc *AuthService, header http.Header) (*gin
 	svc.AuthLoginGetCallback(c)
 
 	return c, w
+}
+
+// fakeBrowserPage records each call by name; input events are recorded without their content.
+type fakeBrowserPage struct {
+	mu      sync.Mutex
+	calls   []string
+	onFrame func([]byte)
+}
+
+func (p *fakeBrowserPage) record(ctx context.Context, call string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	p.calls = append(p.calls, call)
+	return nil
+}
+
+func (p *fakeBrowserPage) Calls() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.calls...)
+}
+
+func (p *fakeBrowserPage) Called(prefix string) bool {
+	for _, call := range p.Calls() {
+		if strings.HasPrefix(call, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *fakeBrowserPage) pushFrame(frame []byte) {
+	p.mu.Lock()
+	onFrame := p.onFrame
+	p.mu.Unlock()
+	if onFrame != nil {
+		onFrame(frame)
+	}
+}
+
+func (p *fakeBrowserPage) Navigate(ctx context.Context, url string) error {
+	return p.record(ctx, "Navigate "+url)
+}
+
+func (p *fakeBrowserPage) Back(ctx context.Context) error   { return p.record(ctx, "Back") }
+func (p *fakeBrowserPage) Reload(ctx context.Context) error { return p.record(ctx, "Reload") }
+
+func (p *fakeBrowserPage) Location(ctx context.Context) (string, string, error) {
+	return "https://target.test/", "Target", p.record(ctx, "Location")
+}
+
+func (p *fakeBrowserPage) Elements(ctx context.Context) ([]browser.Element, string, error) {
+	return nil, "", p.record(ctx, "Elements")
+}
+
+func (p *fakeBrowserPage) Click(ctx context.Context, nodeID int64) error {
+	return p.record(ctx, "Click")
+}
+
+func (p *fakeBrowserPage) Type(ctx context.Context, nodeID int64, text string) error {
+	return p.record(ctx, "Type")
+}
+
+func (p *fakeBrowserPage) Select(ctx context.Context, nodeID int64, value string) error {
+	return p.record(ctx, "Select")
+}
+
+func (p *fakeBrowserPage) Press(ctx context.Context, key string) error {
+	return p.record(ctx, "Press")
+}
+
+func (p *fakeBrowserPage) Scroll(ctx context.Context, deltaY float64) error {
+	return p.record(ctx, "Scroll")
+}
+
+func (p *fakeBrowserPage) Screenshot(ctx context.Context) ([]byte, error) {
+	return nil, p.record(ctx, "Screenshot")
+}
+
+func (p *fakeBrowserPage) StartScreencast(ctx context.Context, onFrame func(jpeg []byte)) (func(), error) {
+	if err := p.record(ctx, "StartScreencast"); err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.onFrame = onFrame
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.onFrame = nil
+	}, nil
+}
+
+func (p *fakeBrowserPage) DispatchMouse(ctx context.Context, ev browser.MouseEvent) error {
+	return p.record(ctx, "DispatchMouse "+ev.Action)
+}
+
+func (p *fakeBrowserPage) DispatchWheel(ctx context.Context, ev browser.WheelEvent) error {
+	return p.record(ctx, "DispatchWheel")
+}
+
+func (p *fakeBrowserPage) DispatchKey(ctx context.Context, ev browser.KeyEvent) error {
+	return p.record(ctx, "DispatchKey "+ev.Action)
+}
+
+func (p *fakeBrowserPage) InsertText(ctx context.Context, text string) error {
+	return p.record(ctx, "InsertText")
+}
+
+func (p *fakeBrowserPage) Close() error {
+	return p.record(context.Background(), "Close")
+}
+
+type fakeBrowserDriver struct {
+	mu    sync.Mutex
+	pages []*fakeBrowserPage
+}
+
+func (d *fakeBrowserDriver) NewPage(ctx context.Context) (browser.Page, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	page := &fakeBrowserPage{}
+	d.pages = append(d.pages, page)
+	return page, nil
+}
+
+func (d *fakeBrowserDriver) Close() error { return nil }
+
+func (d *fakeBrowserDriver) Pages() []*fakeBrowserPage {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]*fakeBrowserPage(nil), d.pages...)
 }

@@ -325,6 +325,42 @@ func TestSession_Human_RunsForControllerAndRefreshesLocation(t *testing.T) {
 	}
 }
 
+func TestSession_HumanMotion_RunsForControllerWithoutLocationRefresh(t *testing.T) {
+	s, page, _ := newTestSession(t)
+	if err := s.Take(7, false); err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+
+	err := s.HumanMotion(context.Background(), 7, func(p Page) error {
+		return p.DispatchMouse(context.Background(), MouseEvent{Action: "move", X: 10, Y: 20})
+	})
+
+	if err != nil {
+		t.Fatalf("HumanMotion: %v", err)
+	}
+	if calls := page.Calls(); len(calls) != 1 || calls[0] != "DispatchMouse" {
+		t.Errorf("page calls = %v, want [DispatchMouse]", calls)
+	}
+}
+
+func TestSession_HumanMotion_RefusesNonController(t *testing.T) {
+	s, page, _ := newTestSession(t)
+	if err := s.Take(7, false); err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+
+	err := s.HumanMotion(context.Background(), 8, func(p Page) error {
+		return p.DispatchWheel(context.Background(), WheelEvent{DeltaY: 100})
+	})
+
+	if !errors.Is(err, ErrNotController) {
+		t.Errorf("err = %v, want ErrNotController", err)
+	}
+	if calls := page.Calls(); len(calls) != 0 {
+		t.Errorf("page calls = %v, want none", calls)
+	}
+}
+
 func TestSession_Disconnected_ReturnsControlAfterGrace(t *testing.T) {
 	s, _, _ := newTestSession(t)
 	if err := s.Take(7, false); err != nil {

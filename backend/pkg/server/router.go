@@ -210,6 +210,7 @@ func NewRouter(
 	settingsService := services.NewSettingsService(cfg)
 	flowService := services.NewFlowService(orm, db, providers, controller, subscriptions)
 	flowFileService := services.NewFlowFileService(orm, cfg.DataDir, cfg.TenantPrefix(), dockerClient, subscriptions)
+	flowBrowserService := services.NewBrowserService(orm, browsers, cfg.CorsOrigins)
 	resourceService := services.NewResourceService(orm, cfg.DataDir, subscriptions)
 	taskService := services.NewTaskService(orm)
 	subtaskService := services.NewSubtaskService(orm)
@@ -322,6 +323,7 @@ func NewRouter(
 		container:    containerService,
 		flow:         flowService,
 		flowFile:     flowFileService,
+		flowBrowser:  flowBrowserService,
 		graphql:      graphqlService,
 		knowledge:    knowledgeService,
 		msglog:       msglogService,
@@ -456,6 +458,7 @@ type privateServices struct {
 	container    *services.ContainerService
 	flow         *services.FlowService
 	flowFile     *services.FlowFileService
+	flowBrowser  *services.BrowserService
 	graphql      *services.GraphqlService
 	knowledge    *services.KnowledgeService
 	msglog       *services.MsglogService
@@ -494,6 +497,7 @@ func registerPrivateRoutes(tokenTier, userTier *gin.RouterGroup, svc privateServ
 	setSettingsGroup(tokenTier, svc.settings)
 	setFlowsGroup(tokenTier, svc.flow)
 	setFlowFilesGroup(tokenTier, svc.flowFile)
+	setFlowBrowserGroup(tokenTier, svc.flowBrowser)
 	setResourcesGroup(tokenTier, svc.resource)
 	setTasksGroup(tokenTier, svc.task)
 	setSubtasksGroup(tokenTier, svc.subtask)
@@ -582,6 +586,13 @@ func setFlowFilesGroup(parent *gin.RouterGroup, svc *services.FlowFileService) {
 		flowFilesGroup.POST("/pull", svc.PullFlowFiles)
 		flowFilesGroup.POST("/resources", svc.AddResourcesToFlow)
 		flowFilesGroup.POST("/to-resources", svc.AddResourceFromFlow)
+	}
+}
+
+func setFlowBrowserGroup(parent *gin.RouterGroup, svc *services.BrowserService) {
+	flowBrowserGroup := parent.Group("/flows/:flowID/browser")
+	{
+		flowBrowserGroup.GET("/ws", svc.ServeFlowBrowser)
 	}
 }
 
