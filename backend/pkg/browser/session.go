@@ -11,6 +11,8 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+const locationRefreshTimeout = 5 * time.Second
+
 var (
 	ErrControlHeld   = errors.New("browser is controlled by another user")
 	ErrNotController = errors.New("caller does not hold browser control")
@@ -78,9 +80,10 @@ type subscriber struct {
 // Session is one flow's page and who drives it: the agent by default, or the one human holding
 // control. Agent actions wait while a human holds control; page operations never overlap.
 type Session struct {
-	page     Page
-	grace    time.Duration
-	onChange func()
+	page           Page
+	grace          time.Duration
+	refreshTimeout time.Duration
+	onChange       func()
 
 	ops  chan struct{}
 	done chan struct{}
@@ -110,14 +113,15 @@ func newSession(page Page, grace time.Duration, onChange func()) *Session {
 	close(agentTurn)
 	castCtx, castCancel := context.WithCancel(context.Background())
 	return &Session{
-		page:       page,
-		grace:      grace,
-		onChange:   onChange,
-		ops:        make(chan struct{}, 1),
-		done:       make(chan struct{}),
-		agentTurn:  agentTurn,
-		castCtx:    castCtx,
-		castCancel: castCancel,
+		page:           page,
+		grace:          grace,
+		refreshTimeout: locationRefreshTimeout,
+		onChange:       onChange,
+		ops:            make(chan struct{}, 1),
+		done:           make(chan struct{}),
+		agentTurn:      agentTurn,
+		castCtx:        castCtx,
+		castCancel:     castCancel,
 	}
 }
 
@@ -438,7 +442,11 @@ func (s *Session) checkController(userID int64) error {
 	return nil
 }
 
+// refreshLocation is bounded on its own: a page whose main thread never yields would otherwise
+// hold the turn, and lock the human out, for as long as the caller's context lives.
 func (s *Session) refreshLocation(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, s.refreshTimeout)
+	defer cancel()
 	url, title, err := s.page.Location(ctx)
 	if err != nil {
 		return

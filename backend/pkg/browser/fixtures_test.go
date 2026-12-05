@@ -18,6 +18,7 @@ type fakePage struct {
 	onFrame  func([]byte)
 	casts    int
 	stops    int
+	hangLoc  bool
 }
 
 func (p *fakePage) record(ctx context.Context, call string) error {
@@ -69,6 +70,13 @@ func (p *fakePage) Back(ctx context.Context) error   { return p.record(ctx, "Bac
 func (p *fakePage) Reload(ctx context.Context) error { return p.record(ctx, "Reload") }
 
 func (p *fakePage) Location(ctx context.Context) (string, string, error) {
+	p.mu.Lock()
+	hang := p.hangLoc
+	p.mu.Unlock()
+	if hang {
+		<-ctx.Done()
+		return "", "", ctx.Err()
+	}
 	if err := p.record(ctx, "Location"); err != nil {
 		return "", "", err
 	}

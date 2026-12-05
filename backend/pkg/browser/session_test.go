@@ -136,6 +136,29 @@ func TestSession_Do_KeepsCachedLocationWhenLocationFails(t *testing.T) {
 	}
 }
 
+func TestSession_Do_ReturnsWhenTheLocationRefreshHangs(t *testing.T) {
+	s, page, _ := newTestSession(t)
+	s.refreshTimeout = 50 * time.Millisecond
+	page.mu.Lock()
+	page.hangLoc = true
+	page.mu.Unlock()
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Do(context.Background(), func(Page) error { return nil })
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Do: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Do did not return within 5s of a page that never answers Location")
+	}
+}
+
 func TestSession_Take_RefusesSecondUser(t *testing.T) {
 	s, _, _ := newTestSession(t)
 	if err := s.Take(7, false); err != nil {
