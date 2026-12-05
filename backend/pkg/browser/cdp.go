@@ -751,8 +751,9 @@ func (p *cdpPage) DispatchWheel(ctx context.Context, ev WheelEvent) error {
 	})
 }
 
-// DispatchKey sends a key without its text, which InsertText carries; only Enter also sends
-// the character that submits a form.
+// DispatchKey sends a key. A down with Text is a keyDown carrying it, which fires keydown,
+// keypress and input as a typed character does; without Text it is a rawKeyDown, and only Enter
+// also sends the character that submits a form.
 func (p *cdpPage) DispatchKey(ctx context.Context, ev KeyEvent) error {
 	params := input.DispatchKeyEventParams{Key: ev.Key, Code: ev.Code, Modifiers: int64(ev.Modifiers)}
 	if r, ok := keyRune(ev.Key); ok {
@@ -764,7 +765,9 @@ func (p *cdpPage) DispatchKey(ctx context.Context, ev KeyEvent) error {
 	switch ev.Action {
 	case "down":
 		events[0].Type = input.DispatchKeyEventTypeRawKeyDown
-		if ev.Key == "Enter" {
+		if ev.Text != "" {
+			events[0].Type, events[0].Text, events[0].UnmodifiedText = input.DispatchKeyEventTypeKeyDown, ev.Text, ev.Text
+		} else if ev.Key == "Enter" {
 			char := params
 			char.Type, char.Text, char.UnmodifiedText = input.DispatchKeyEventTypeChar, "\r", "\r"
 			events = append(events, char)

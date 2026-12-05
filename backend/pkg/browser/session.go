@@ -38,6 +38,7 @@ type WheelEvent struct{ X, Y, DeltaX, DeltaY float64 }
 type KeyEvent struct {
 	Action, Key, Code string // Action: down|up
 	Modifiers         int
+	Text              string // the character a down types; "" for a key that types none
 }
 
 type Page interface {

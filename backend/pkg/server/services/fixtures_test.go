@@ -497,6 +497,9 @@ func (p *fakeBrowserPage) DispatchWheel(ctx context.Context, ev browser.WheelEve
 }
 
 func (p *fakeBrowserPage) DispatchKey(ctx context.Context, ev browser.KeyEvent) error {
+	if ev.Text != "" {
+		return p.record(ctx, "DispatchKey "+ev.Action+" "+ev.Text)
+	}
 	return p.record(ctx, "DispatchKey "+ev.Action)
 }
 

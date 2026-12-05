@@ -368,6 +368,7 @@ func TestBrowser_ServeFlowBrowser_RefusesMalformedInput(t *testing.T) {
 		`{"type":"mouse","action":"move","x":1,"y":2,"button":"forward"}`,
 		`{"type":"key","action":"press","key":"a","code":"KeyA","modifiers":0}`,
 		`{"type":"key","action":"","key":"a","code":"KeyA","modifiers":0}`,
+		`{"type":"key","action":"down","key":"a","code":"KeyA","text":"more than one character"}`,
 	} {
 		t.Run(msg, func(t *testing.T) {
 			f := newEnabledBrowserFixture(t)
@@ -394,6 +395,7 @@ func TestBrowser_ServeFlowBrowser_ForwardsEachInputKind(t *testing.T) {
 		`{"type":"wheel","x":1,"y":2,"deltaX":0,"deltaY":120}`,
 		`{"type":"key","action":"down","key":"Enter","code":"Enter","modifiers":0}`,
 		`{"type":"key","action":"up","key":"Enter","code":"Enter","modifiers":0}`,
+		`{"type":"key","action":"down","key":"ü","code":"BracketLeft","modifiers":0,"text":"ü"}`,
 		`{"type":"text","text":"abc"}`,
 		`{"type":"navigate","url":"https://target.test/login"}`,
 		`{"type":"back"}`,
@@ -410,6 +412,7 @@ func TestBrowser_ServeFlowBrowser_ForwardsEachInputKind(t *testing.T) {
 		"DispatchWheel",
 		"DispatchKey down", "Location",
 		"DispatchKey up",
+		"DispatchKey down ü", "Location",
 		"InsertText", "Location",
 		"Navigate https://target.test/login", "Location",
 		"Back", "Location",

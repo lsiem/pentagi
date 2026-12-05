@@ -85,6 +85,13 @@ func newCDPTestSite(t *testing.T) *httptest.Server {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = fmt.Fprint(w, `<!doctype html><title>Welcome</title><p>Signed in</p>`)
 	})
+	mux.HandleFunc("/keys", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprint(w, `<!doctype html><title>Keys</title>
+<input id="code" aria-label="Code" onkeydown="document.title = 'keydown ' + event.key">
+<input type="checkbox" id="agree" aria-label="Agree">
+<script>document.getElementById(location.hash === '#agree' ? 'agree' : 'code').focus()</script>`)
+	})
 	mux.HandleFunc("/to", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, r.URL.Query().Get("url"), http.StatusFound)
 	})
@@ -432,6 +439,43 @@ func TestCDP_InsertText_TypesIntoTheFocusedElement(t *testing.T) {
 
 	if got := cdpValueOf(t, ctx, page, "User"); got != "bob" {
 		t.Errorf("User value = %q, want %q", got, "bob")
+	}
+}
+
+func TestCDP_DispatchKey_TypesAPrintableKeyWithItsKeyEvents(t *testing.T) {
+	site := newCDPTestSite(t)
+	page, ctx := newCDPTestPage(t, newCDPTestDriver(t))
+	if err := page.Navigate(ctx, site.URL+"/keys"); err != nil {
+		t.Fatalf("Navigate() error = %v", err)
+	}
+
+	for _, action := range []string{"down", "up"} {
+		if err := page.DispatchKey(ctx, KeyEvent{Action: action, Key: "7", Code: "Digit7", Text: "7"}); err != nil {
+			t.Fatalf("DispatchKey(%s) error = %v", action, err)
+		}
+	}
+
+	cdpAwaitTitle(t, ctx, page, "keydown 7")
+	if got := cdpValueOf(t, ctx, page, "Code"); got != "7" {
+		t.Errorf("Code value = %q, want %q", got, "7")
+	}
+}
+
+func TestCDP_DispatchKey_SpaceTogglesTheFocusedCheckbox(t *testing.T) {
+	site := newCDPTestSite(t)
+	page, ctx := newCDPTestPage(t, newCDPTestDriver(t))
+	if err := page.Navigate(ctx, site.URL+"/keys#agree"); err != nil {
+		t.Fatalf("Navigate() error = %v", err)
+	}
+
+	for _, action := range []string{"down", "up"} {
+		if err := page.DispatchKey(ctx, KeyEvent{Action: action, Key: " ", Code: "Space", Text: " "}); err != nil {
+			t.Fatalf("DispatchKey(%s) error = %v", action, err)
+		}
+	}
+
+	if got := cdpValueOf(t, ctx, page, "Agree"); got != "checked" {
+		t.Errorf("Agree value = %q, want the checkbox checked", got)
 	}
 }
 

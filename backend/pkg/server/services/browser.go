@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"pentagi/pkg/browser"
 	"pentagi/pkg/server/models"
@@ -28,6 +29,7 @@ const (
 	browserActionTimeout  = 15 * time.Second
 	browserMaxMessageSize = 64 << 10
 	browserErrorBacklog   = 16
+	browserMaxKeyRunes    = 2 // a key types one character, which may take two runes, such as an emoji with a modifier
 )
 
 var (
@@ -354,10 +356,10 @@ func (v *browserViewer) handle(ctx context.Context, msg browserClientMessage) er
 		ev := browser.WheelEvent{X: msg.X, Y: msg.Y, DeltaX: msg.DeltaX, DeltaY: msg.DeltaY}
 		return s.HumanMotion(ctx, v.userID, func(p browser.Page) error { return p.DispatchWheel(ctx, ev) })
 	case "key":
-		if msg.Action != "down" && msg.Action != "up" {
+		if msg.Action != "down" && msg.Action != "up" || utf8.RuneCountInString(msg.Text) > browserMaxKeyRunes {
 			return errBrowserMalformed
 		}
-		ev := browser.KeyEvent{Action: msg.Action, Key: msg.Key, Code: msg.Code, Modifiers: msg.Modifiers}
+		ev := browser.KeyEvent{Action: msg.Action, Key: msg.Key, Code: msg.Code, Modifiers: msg.Modifiers, Text: msg.Text}
 		run := s.Human
 		if msg.Action == "up" {
 			run = s.HumanMotion
